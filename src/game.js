@@ -1,11 +1,14 @@
-import {system,fmt,C,AU,clamp,speed,range,duration,V,minus,deg} from './system.js'
+import {system,fmt,C,AU,clamp,speed,range,duration} from './system.js'
 import {altitude,fluid} from './environment.js'
 import {flight,throttle,gears,gearFor} from './flight.js'
 import {createView} from './view.js'
 import {atlas} from './atlas.js'
+import {keyboard} from './controls.js'
+import {nearby} from './nearby.js'
 import {soundtrack} from './audio.js'
 const $=s=>document.getElementById(s)
 const paths={
+ radar:'M12 12l8-8M15 2.46a10 10 0 1 0 6.54 6.54M12 6a6 6 0 1 0 6 6M12 11a1 1 0 1 1-.01 0M5 6l1 1',
  camera:'M3 6h12v12H3zM15 10l6-4v12l-6-4z',
  scan:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M2 12h5l2-4 4 8 2-4h7',
  sound:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
@@ -54,6 +57,7 @@ async function init(){
   try{localStorage.setItem('odyssey-surveys',JSON.stringify([...visits]))}catch{}
  }
  function event(name,b){
+  if(['brake','arrive','hit','depth','auto','warp','repair','manual'].includes(name))controls.clear()
   audio.fx(name)
   if(name=='arrive'){
    record(b)
@@ -74,6 +78,11 @@ async function init(){
  }
  const f=flight(sys,event)
  const view=await createView($('space'),sys,f)
+ const controls=keyboard(f,view)
+ const radar=nearby(sys,f,view,b=>{
+  controls.clear();f.select(b)
+  notify('已鎖定 · '+b.name+'　 T 對準　 P 自駕　 J 穿梭')
+ },notify)
  record(f.target)
  function fly(b,mode,choice,limit){
   f.select(b,choice);view.reset()
@@ -82,11 +91,11 @@ async function init(){
   else f.start(mode)
  }
  const chart=atlas(sys,f,visits,fly,notify)
- let key=new Set(),sensors=false,closed=false
+ let sensors=false,closed=false
  function overlay(){return chart.opened||!$('manual').hidden}
  function close(){
   chart.close();$('manual').hidden=$('gears').hidden=true
-  key.clear()
+  controls.clear()
  }
  function toggleMap(){
   if(chart.opened)close()
@@ -124,7 +133,7 @@ async function init(){
  }
  $('pilot').onclick=()=>{view.reset();f.start('auto')}
  $('warp').onclick=()=>{view.reset();f.start('warp')}
- $('pin').onclick=()=>{view.reset();f.aim()}
+ $('pin').onclick=()=>{controls.clear();view.reset();f.aim()}
  $('brake').onclick=f.brake
  $('repair').onclick=f.repair
  $('throttle').oninput=e=>{f.set(+e.target.value);adjust()}
@@ -140,7 +149,7 @@ async function init(){
   if(!Number.isFinite(value)||value<0||value>5*C){notify('速度範圍為 0 至 5c');return}
   f.set(gearFor(value));$('gears').hidden=true;adjust()
  }
- $('dial').onclick=()=>{$('gears').hidden=!$('gears').hidden}
+ $('dial').onclick=()=>{controls.clear();$('gears').hidden=!$('gears').hidden}
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#dial,#gears'))$('gears').hidden=true})
  gears.forEach((k,i)=>{
   let btn=document.createElement('button');btn.dataset.g=i
@@ -158,14 +167,13 @@ async function init(){
   if(overlay())return
   unlock(e)
   if(e.code.startsWith('Arrow')||e.code=='Space')e.preventDefault()
-  key.add(e.code)
-  if(e.repeat&&e.code!='KeyW'&&e.code!='KeyS')return
-  let hot={KeyC:'camera',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
+  if(e.repeat)return
+  controls.change(e.code,true)
+  const hot={KeyC:'camera',KeyV:'radar',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
   if(hot[e.code])$(hot[e.code]).click()
-  if(e.code=='KeyW')f.set(Math.floor(f.gear+.001)+1)
-  if(e.code=='KeyS')f.set(Math.ceil(f.gear-.001)-1)
  })
- addEventListener('keyup',e=>key.delete(e.code));addEventListener('blur',()=>key.clear())
+ addEventListener('keyup',e=>controls.change(e.code,false))
+ addEventListener('blur',controls.clear)
  let pointers=new Map(),canvas=$('space')
  canvas.oncontextmenu=e=>e.preventDefault()
  canvas.onpointerdown=e=>{
@@ -190,7 +198,7 @@ async function init(){
  canvas.onwheel=e=>{e.preventDefault();view.zoomBy(Math.exp(-e.deltaY*.0015))}
  canvas.ondblclick=()=>view.reset()
  document.addEventListener('visibilitychange',()=>{
-  key.clear();now=performance.now()
+  controls.clear();now=performance.now()
   if(activated&&!mute){audio.enable(!document.hidden);audioIcon()}
  })
  let modeLabel={manual:'手動駕駛',auto:'自動駕駛',warp:'星際穿梭'}
@@ -249,20 +257,9 @@ async function init(){
   requestAnimationFrame(animate)
   if(document.hidden||overlay())return
   dt=Math.min(.5,dt)
-  let dx=Number(key.has('ArrowRight')||key.has('KeyD'))-Number(key.has('ArrowLeft')||key.has('KeyA')),dy=Number(key.has('ArrowUp'))-Number(key.has('ArrowDown')),dz=Number(key.has('KeyQ'))-Number(key.has('KeyE'))
-  if(dx||dy||dz)f.rotate(dx*dt*1.24/view.zoom,dy*dt*1.24/view.zoom,dz*dt*1.33)
+  controls.tick()
   f.tick(dt);view.draw(dt);audio.update(f)
-  let p=view.project(f.target),pin=$('pin')
-  let away=!p.ahead||Math.max(Math.abs(p.x),Math.abs(p.y))>.9
-  let x=p.x,y=p.y
-  if(away){
-   let a=Math.atan2((p.ahead?-1:1)*p.y,(p.ahead?1:-1)*p.x)
-   x=.89*Math.cos(a);y=-.65*Math.sin(a)
-   pin.style.setProperty('--angle',a/deg+45+'deg')
-  }
-  pin.hidden=!Number.isFinite(x)||f.warp>.14||f.pos.distanceTo(f.target.p)<.001
-  pin.classList.toggle('away',away)
-  pin.style.left=(50+50*x)+'%';pin.style.top=(50-50*y)+'%'
+  radar.draw(t)
   $('impact').style.opacity=f.shock
   since+=dt;frames++
   if(since>.095){readouts();since=0}

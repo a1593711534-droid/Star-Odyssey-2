@@ -1,8 +1,9 @@
 import {Vector3, Quaternion,Matrix4} from 'three'
 import {HelioVector, RotationAxis, JupiterMoons, MakeTime} from 'astronomy-engine'
-export const V=(x,y,z)=>new Vector3(x,y,z),up=V(0,1,0),deg=Math.PI/180,AU=149597870.7,C=299792.458,LY=C*31557600
+import {deg,AU,wrap,tilt,orbitInto,minorInto} from './orbits.js'
+export {deg,AU,wrap}
+export const V=(x,y,z)=>new Vector3(x,y,z),up=V(0,1,0),C=299792.458,LY=C*31557600
 export const clamp=(a,l=0,h=1)=>Math.max(l,Math.min(h,a))
-export const wrap=x=>((x%360)+360)%360
 export const smooth=x=>clamp(x)**2*(3-2*clamp(x))
 export const minus=(a,b)=>a.clone().sub(b)
 export const fmt=(x,d=0)=>x.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d})
@@ -13,9 +14,9 @@ export function range(k){
  return fmt(k,k>=100?0:2)+' km'
 }
 export function speed(k){
- if(k>=.01*C)return fmt(k/C,k>=10*C?0:3)+' c'
- if(k>=1)return fmt(k,2)+' km/s'
- return fmt(k*3600,k>0&&k<.02?1:0)+' km/h'
+ if(k>=.01*C-1e-8)return fmt(k/C,k>=10*C?0:4)+' c'
+ if(k>=1-1e-10)return fmt(k,k<10?3:2)+' km/s'
+ return fmt(k*3600,Math.abs(Math.round(k*3600)-k*3600)>.01?1:0)+' km/h'
 }
 export function duration(s){
  if(!Number.isFinite(s))return '—'
@@ -33,28 +34,17 @@ const specialR={136199:1200,136108:715,136472:714,90377:497.5,50000:555,90482:45
 export const groups={main:'小行星帶',near:'近地與越火',trojan:'特洛伊',outer:'外太陽系',comet:'彗星'}
 const groupOf=g=>({TJN:'trojan',CEN:'outer',TNO:'outer',HTC:'comet',JFc:'comet',APO:'near',AMO:'near',ATE:'near',IEO:'near',MCA:'near'}[g]||'main')
 const eq=(v,s=1)=>V(v.x*s,v.z*s,-v.y*s)
-const ecliptic=new Quaternion().setFromAxisAngle(V(1,0,0),23.4392911*deg)
+const ecliptic=new Quaternion().setFromAxisAngle(V(1,0,0),tilt)
 export const ecl=v=>v.clone().applyQuaternion(ecliptic.clone().invert())
-export function kepler(a,e,i,node,w,m){
- let M=(wrap(m+180)-180)*deg,E=e>.8?(M<0?-Math.PI:Math.PI):M
- for(let n=0;n<18;n++){
-  let delta=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E))
-  E-=delta
-  if(Math.abs(delta)<1e-13)break
- }
- let v=V(a*(Math.cos(E)-e),0,-a*Math.sqrt(1-e*e)*Math.sin(E))
- return v.applyAxisAngle(up,w*deg).applyAxisAngle(V(1,0,0),i*deg).applyAxisAngle(up,node*deg)
-}
+export const kepler=(a,e,i,node,w,m)=>orbitInto(V(),a,e,i,node,w,m)
 function plane(pole){
  let x=V().crossVectors(up,pole).normalize()
  if(x.lengthSq()<.1)x=V(1,0,0)
  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x,pole,V().crossVectors(x,pole)))
 }
+export const minorPosition=(sb,t)=>minorInto(V(),sb,t)
 function elements(b,t){
- if(b.sb){
-  let [,,,,epoch,a,e,i,o,w,m,n]=b.sb
-  return kepler(a*AU,e,i,o,w,m+(t+2451545-epoch)*n).applyQuaternion(ecliptic)
- }
+ if(b.sb)return minorPosition(b.sb,t)
  let [,,,frame,epoch,a,e,w,m,i,o,p,pa,pn,ra,dec]=b.sat
  let d=t-epoch,delta=360*d/365.25,sign=i<90?1:-1
  if(pa)w+=delta/pa
@@ -78,24 +68,25 @@ export function system(catalog,info,data){
  for(let [k,[off,len,dt,stride]] of Object.entries(info)){
   tracks[k]=[new (stride===8?Float64Array:Float32Array)(data,off,len*6),len,dt]
  }
- function add(id,name,english,r,kind,other={}){
+ function add(id,name,english,r,kind,other={},temporary=false){
   if(lookup[id])return lookup[id]
   let b={id,name,english,r,kind,p:V(),axis:up.clone(),rotation:new Quaternion(),map:maps.includes(id)?id.toLowerCase():null,color:'b5bbc3',rings:rings[id],...other}
-  lookup[id]=b;bodies.push(b);return b
+  if(!temporary){lookup[id]=b;bodies.push(b)}
+  return b
  }
  planets.forEach(([id,name,r,a,per,color],index)=>add(id,name,id,r,index==0?'恆星':index==9?'矮行星':'行星',{index,color,a:a*AU,per,planet:true}))
  for(let sat of catalog.moons){
   let [id,parent,r]=sat
   add(id,named[id]||id,id,r||1,'天然衛星',{parent:lookup[parent],rUnknown:!r,a:sat[5],per:sat[11],sat,color:id=='Titan'?'f6b969':id=='Io'?'efcf83':'c5c1b8'})
  }
- function addMinor(sb){
+ function addMinor(sb,temporary=false){
   let [des,fullname,g,r]=sb,group=groupOf(g),dwarf=['1','136199','136108','136472'].includes(des)
   let eng=minor[des]?fullname.replace(/^\d+ /,'').split(' (')[0]:fullname
-  let b=add('s'+des,minor[des]||fullname,eng,specialR[des]||Math.abs(r)||1,dwarf?'矮行星':g=='CEN'?'半人馬小行星':g=='TNO'?'海王星外天體':groups[group],{sb,group,a:sb[5]*AU,per:360/sb[11],rUnknown:r<=0&&!specialR[des],estimate:r<0||!!specialR[des],map:des=='1'?'ceres':des=='4'?'vesta':null,color:group=='outer'?'cc9a87':'c2b49d'})
+  let b=add('s'+des,minor[des]||fullname,eng,specialR[des]||Math.abs(r)||1,dwarf?'矮行星':g=='CEN'?'半人馬小行星':g=='TNO'?'海王星外天體':groups[group],{sb,group,a:sb[5]*AU,per:360/sb[11],rUnknown:r<=0&&!specialR[des],estimate:r<0||!!specialR[des],map:des=='1'?'ceres':des=='4'?'vesta':null,color:group=='outer'?'cc9a87':'c2b49d'},temporary)
   if(last)locate(b,...last)
   return b
  }
- catalog.major.forEach(addMinor)
+ catalog.major.forEach(sb=>addMinor(sb))
  const regions=[
  ['dust','黃道塵埃','Zodiacal dust',1.4,.1],['belt','主小行星帶','Main belt',2.76,2],['L4','木星前導群','Trojan L4',5.2,0],['L5','木星後隨群','Trojan L5',5.2,0],['kuiper','古柏帶','Kuiper belt',44,1],['disc','散射盤','Scattered disc',79,2],['shock','終端震波','Termination shock',90,3],['pause','日球層頂','Heliopause',122,2],['oort','奧爾特雲','Oort cloud',3000,1],['year','一光年標記','Light year',LY/AU,0]
  ]
@@ -141,5 +132,5 @@ export function system(catalog,info,data){
   last=[date,date.tt,seconds,JupiterMoons(date)]
   for(let b of bodies)locate(b,...last)
  }
- return {bodies,ringBodies:bodies.filter(b=>b.rings),lookup,update,addMinor,counts:catalog.counts}
+ return {bodies,ringBodies:bodies.filter(b=>b.rings),lookup,update,addMinor,get tt(){return last[1]},counts:catalog.counts}
 }

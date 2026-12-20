@@ -247,8 +247,8 @@ export async function createView(canvas,sys,f){
   camera.fov=(54+8*k+15*w+(camera.aspect<1?10:0))/zoom
   camera.updateProjectionMatrix()
   camQ.copy(f.att).multiply(free)
-  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler(-.235+.095*clamp((300-(f.environment?.h??300))/200),.30,0,'YXZ')))
-  if(cab)camQ.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-.105))
+  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler((-.235+.095*clamp((300-(f.environment?.h??300))/200))/zoom,.30/zoom,0,'YXZ')))
+  if(cab)camQ.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-.105/zoom))
   camera.quaternion.copy(camQ)
   const chaseKm=distance*(camera.aspect<1?.74:camera.aspect<1.4?.56:.49)
   camera.position.copy(cab?V(0,.030,-.059).applyQuaternion(f.att):V(.056,.152,1).multiplyScalar(chaseKm).applyQuaternion(camQ))
@@ -334,12 +334,11 @@ export async function createView(canvas,sys,f){
   renderer.render(world,camera)
  }
  function project(b){
-  weye.copy(b.p).sub(f.pos).applyMatrix4(camera.matrixWorldInverse)
-  let ahead=weye.z<0
-  let v=weye.clone().project(dummy())
-  return {x:v.x,y:v.y,ahead}
+  if(b)weye.copy(b.p).sub(f.pos).applyMatrix4(camera.matrixWorldInverse)
+  else weye.set(0,0,-1).applyQuaternion(f.att).transformDirection(camera.matrixWorldInverse)
+  // Keep the true side of objects behind the observer for edge bearings.
+  const m=camera.projectionMatrix.elements,z=Math.max(1e-12,Math.abs(weye.z))
+  return {x:weye.x*m[0]/z,y:weye.y*m[5]/z,ahead:weye.z<0}
  }
- const proj=new T.PerspectiveCamera()
- function dummy(){proj.projectionMatrix.copy(camera.projectionMatrix);return proj}
  return {draw,resize,project,scan:scanner.toggle,get cab(){return cab},cockpit(){cab=!cab;zoom=distance=1;free.identity();resize()},get zoom(){return zoom},zoomBy(n){const scale=zoom*n/distance;zoom=clamp(scale,1,10);distance=cab?1:clamp(1/scale,1,200)},reset(){zoom=distance=1;free.identity()},pan(dx,dy){free.multiply(new T.Quaternion().setFromEuler(new T.Euler(dy,-dx,0,'YXZ')))},low(){renderScale=Math.max(.68,renderScale*.8);resize()},get scale(){return renderScale}}
 }

@@ -3,11 +3,7 @@ import {targetHeight,altitude,fluid} from './environment.js'
 import {speed} from './system.js'
 import {AU,C,LY,V,fmt,range,duration,ecl,kepler,groups,deg,clamp} from './system.js'
 const $=s=>document.getElementById(s)
-const response=async url=>{
- let r=await fetch('assets/'+url)
- if(!r.ok)throw Error(url)
- return r
-}
+import {response,packed} from './data.js'
 const regionText={
  dust:'黃道附近的行星際塵埃，使散射的日光形成黃道光。',
  belt:'主帶分布在火星與木星之間。真實間距很大，大多數位置看不見附近的小行星。',
@@ -71,11 +67,6 @@ export function atlas(sys,f,visits,fly,notify){
  let requestId=0,loading=false,loaded=false,activeKey,activeRows
  function buttons(enable){for(let id of ['lock','go','jump'])$(id).disabled=!enable}
  function close(){requestId++;buttons(true);$('atlas').hidden=true;opened=false}
- async function packed(file){
-  const arr=await (await response(file)).arrayBuffer()
-  if(new Uint8Array(arr)[0]!=31)return JSON.parse(new TextDecoder().decode(arr))
-  return new Response(new Blob([arr]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
- }
  async function index(){
   if(loading||loaded)return
   loading=true

@@ -67,6 +67,11 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  function engine(dt){
   if(!ramp)return
+  if(ramp.trim){
+   vel+=(ramp.to-vel)*(1-Math.exp(-dt/.085))
+   if(Math.abs(ramp.to-vel)<ramp.tolerance){vel=ramp.to;ramp=null}
+   return
+  }
   ramp.age+=dt
   vel=ramp.from+(ramp.to-ramp.from)*smooth(ramp.age/ramp.dt)
   if(ramp.age>=ramp.dt){vel=ramp.to;ramp=null}
@@ -80,13 +85,27 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   release();gear=0;emergency=true
   burn(0,collapse?.52:.4);event('brake')
  }
- function set(n){
+ function set(n,input){
   if(!hull||!Number.isFinite(n))return
   if(mode==='warp')brake()
   if(n>0)holding=null
   gear=clamp(n,0,13);emergency=false
-  burn(throttle(gear))
-  if(Math.abs(vel-command)>.01)event('engine',command>vel)
+  const to=throttle(gear)
+  if(input&&(!ramp||ramp.trim)&&Math.abs(vel-command)<=Math.max(.15,Math.abs(to-command)*8)){
+   // A stream of small corrections tracks a moving setpoint, without resetting
+   // the normal multi-second acceleration ramp on every animation frame.
+   command=to
+   ramp={trim:true,to,dt:.4,age:0,tolerance:Math.max(1e-7,Math.abs(vel-to)*.003)}
+  }else if(input&&ramp&&!ramp.trim&&Math.sign(ramp.to-vel)===Math.sign(to-vel)){
+   // Preserve the elapsed preset burn while trimming it. Starting from rest
+   // on every repeated key would nearly stall a multi-second acceleration.
+   if(ramp.dt-ramp.age>.12){
+    const t=smooth(ramp.age/ramp.dt)
+    ramp.from=(vel-to*t)/(1-t)
+    ramp.to=command=to
+   }else burn(to,.2)
+  }else burn(to)
+  if(input!=='hold'&&Math.abs(vel-command)>.01)event('engine',command>vel)
  }
  function select(b,choice='wide'){
   if(mode==='warp')brake()
@@ -285,7 +304,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    engine(dt)
    let aim=V(0,0,-1).applyQuaternion(att)
    if(atRest||vel<.001)movement.copy(aim)
-   else if(!emergency)movement.lerp(aim,1-Math.exp(-dt*(hull<40?2.4:6))).normalize()
+   else if(!emergency)movement.lerp(aim,1-Math.exp(-dt*(hull<40?3.5:9))).normalize()
    if(local?.rho>1e-7&&vel>0){
     let drag=1/(1+Math.min(120,local.rho*vel*.11)*dt)
     vel*=drag
