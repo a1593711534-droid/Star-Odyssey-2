@@ -1,0 +1,46 @@
+# Star Odyssey II · 星際迷航
+
+[開啟遊戲](https://a1593711534-droid.github.io/Star-Odyssey-2/) · [檢視部署](https://github.com/a1593711534-droid/Star-Odyssey-2/actions)
+
+從地球上空出發，駕駛 Odyssey 探索太陽系。使用支援 WebGL 2 的現代瀏覽器。觸控裝置建議橫放。首次操作後瀏覽器才會播放聲音。
+
+## 第一次航行
+
+按 **M** 開啟星圖，選「月球」後按「自動駕駛」。抵達時會切換至相對月球的靜止觀測位置。再選「土星」，用「星際穿梭」縮短旅程。想看環面，開啟「深空」並選「卡西尼縫」。進度保存在目前瀏覽器的本機儲存空間。
+
+| 操作 | PC | 觸控 |
+| --- | --- | --- |
+| 轉向或調整視野 | 拖曳、方向鍵，右鍵環視 | 拖曳，自駕時環視 |
+| 變焦與復位 | 滾輪、雙擊 | 雙指縮放 |
+| 加減速 | W / S、拉動刻度或點速度 | 拉動刻度或點速度選檔 |
+| 滾轉 | Q / E | 可用自駕校準航向 |
+| 對準目標 | T | 點金色目標框 |
+| 星圖、切換視角、感測 | M / C / R | 點星圖、相機、波形圖示 |
+| 自動飛行、穿梭、煞車 | P / J / 空白鍵 | 下方三個控制鍵 |
+| 聲音、指南、全螢幕 | N / H / F | 右上角工具列，依瀏覽器支援顯示 |
+
+## 模擬尺度與範圍
+
+- 完整目錄有太陽、八大行星、冥王星、460 顆天然衛星及 261,245 筆小天體（含穀神星、妊神星、鬩神星、鳥神星）。小天體涵蓋部分主帶、近地、特洛伊、半人馬、海王星外天體和週期彗星。小天體頁先列出精選目標，搜尋名稱或編號時分批讀取完整索引。另有 11 個區域觀測航點。
+- 內部以公里和秒計算，太陽中心為原點，使用雙精度位置，繪製前扣除飛船座標。星圖採壓縮投影與放大的圖標。飛行場景中的遠距辨識點、特效光暈及導航框不代表實際直徑。
+- 1 AU = 149,597,870.7 km，1 c = 299,792.458 km/s，一儒略年為 365.25 天。定速飛完一光年需 1 儒略年，500 km/h 則約需 216 萬年。畫面內的速度相對於抵達天體或目前航行參照系。飛行時依實際幀間隔推進，分頁隱藏、開啟選單或嚴重卡頓會暫停或限制時間步長。
+- 44 條 JPL Horizons 位置及速度序列涵蓋 2026-11-01 至 2028-01-01 TDB。依天體分別取樣，行星使用日距取樣，快速衛星最短每 30 分鐘取樣一次。以分段三次 Hermite 曲線插值，時間以 TT 近似 TDB。超出範圍會切換至 Astronomy Engine 或軌道根數模型。
+- 其他衛星採 JPL 平均根數、軌道參照面與簡化進動。其他小天體採 SBDB 密切軌道的二體近似，未包含完整攝動，誤差可能隨時間增大。半徑使用平均值、資料庫直徑或絕對星等配合假定反照率估算。缺乏可用半徑及亮度資料時使用 1 km 代理，星圖中會註明。這是探索遊戲，不能用來規劃真實任務。
+- 飛行維持目標速度，抵達後以推進器保持相對位置。手動模式以連續掃掠球處理主要天體、衛星及已載入目標的碰撞與反彈。自駕以安全半徑與繞行點避障。星環、微粒、遠距取樣點及未載入的小天體不做逐粒碰撞。無著陸、完整重力多體積分或地表地形漫遊。
+- 感測器呈現太陽風、行星磁偶極場與抽樣天體分布，近似密度及日照依距離平方反比變化。光球、電漿、彗尾、星環粒子、塵埃與奧爾特雲均為示意。日球層邊界隨方向和時間變動。未逐一建模所有流星體、隕石、未發現天體或每個微粒。光速附近的視野變化是簡化效果。超光速、穿梭、耐熱護盾及艙內聲景屬科幻設計。
+
+## 模型、影像與工具
+
+- 飛船、駕駛艙、球體、星環截面及六種不規則小天體網格由 [Blender 腳本](tools/ship.py) 建立，已匯出 GLB。渲染使用 [Three.js](https://threejs.org/)，航行與大氣使用自訂著色器。Web Audio 即時合成配樂、推進器與操作聲響。
+- [Solar System Scope / INOVE](https://www.solarsystemscope.com/textures/) 的太陽、八大行星、地球夜景及雲層、月球、銀河與土星環貼圖採 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。本專案縮放、轉成 WebP，並在渲染時套用光照與色調。合成貼圖含視覺補繪，非即時氣象。
+- [NASA Visualization Technology Applications and Development](https://science.nasa.gov/3d-resources/) 公開模型的表面圖包括 [冥王星](https://science.nasa.gov/resource/pluto-3d-model/)、[穀神星](https://science.nasa.gov/resource/ceres-3d-model/)、灶神星、冥衛一、[木衛二](https://science.nasa.gov/resource/europa-3d-model/)及其他伽利略衛星、土星衛星、天王星衛星與海衛一。取用模型中的彩色圖並縮放轉檔。其餘小天體使用程序材質。NASA 及 JPL 未參與或背書本遊戲。
+- 資料取自 [JPL Horizons](https://ssd-api.jpl.nasa.gov/doc/horizons.html)、[Small-Body Database](https://ssd-api.jpl.nasa.gov/doc/sbdb_query.html)、[衛星軌道](https://ssd.jpl.nasa.gov/sats/elem/)、[衛星參數](https://ssd.jpl.nasa.gov/sats/phys_par/)、[行星參數](https://ssd.jpl.nasa.gov/planets/phys_par.html) 與 [Astronomy Engine](https://github.com/cosinekitty/astronomy)。[奧爾特雲介紹](https://science.nasa.gov/solar-system/oort-cloud/facts/)。
+- Rajdhani、Space Grotesk 及 IBM Plex Mono 來自 Fontsource。字型 OFL 及 Three.js、Astronomy Engine 的 MIT 授權文字隨附於 [assets](site/assets/)。
+
+## 本機執行與開發
+
+`site/` 已包含完整靜態遊戲，請用 HTTP 伺服器開啟。例如在專案根目錄執行 `python -m http.server 8080 --directory site`，然後開啟 `http://localhost:8080/`。
+
+使用 Node.js 22 或更新版本執行 `npm ci`、`npm test`、`npm run build`。以 Blender 5.2 執行 `blender -b --factory-startup -t 4 -P tools/ship.py` 可重新產生網格。天體資料已打包，日常建置不需要連線至 JPL。更新資料時可參考 [Horizons 取樣程式](tools/horizons.py) 與 [目錄轉換程式](tools/catalog.py)。
+
+推送至 `main` 後，GitHub Actions 只發布 `site/`。

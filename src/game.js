@@ -1,0 +1,244 @@
+import {system,fmt,C,AU,clamp,speed,range,duration,V,minus,deg} from './system.js'
+import {flight,throttle,gears} from './flight.js'
+import {createView} from './view.js'
+import {atlas} from './atlas.js'
+import {soundtrack} from './audio.js'
+const $=s=>document.getElementById(s)
+const paths={
+ camera:'M3 6h12v12H3zM15 10l6-4v12l-6-4z',
+ scan:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M2 12h5l2-4 4 8 2-4h7',
+ sound:'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14',
+ mute:'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6',
+ help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17h.01',
+ full:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
+ close:'M5 5l14 14M5 19L19 5',
+ map:'M19.9 12A7.9 7.9 0 1 1 4.1 12a7.9 7.9 0 1 1 15.8 0M5 10C-6 22 8 19 16 13S24 4 18 6M15 4l1-2m5 4 2-1',
+ target:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v5m0 12v5M1 12h5m12 0h5M12 11v2M11 12h2',
+ warp:'M3 4l8 8-8 8M12 4l8 8-8 8',
+ pilot:'M12 2L3 21l9-4 9 4zM12 17v-6',
+ shield:'M12 2L3.8 5v6q.5 7 8.2 11 7.7-4 8.2-11V5zM8.5 12l2.5 2.5 5-5',
+ brake:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M2 6q-3 6 0 12M22 6q3 6 0 12M10 9v6M14 9v6',
+ speed:'M2 18a10 10 0 1 1 20 0M12 14l5-6M4 11l2 1M8 6l1 2m3-3v2m6 5 2-1M13 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+ down:'M5 9l7 7 7-7',find:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'
+}
+function icon(el,id){el.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[id]+'"/></svg>'}
+for(let el of document.querySelectorAll('[data-icon]'))icon(el,el.dataset.icon)
+const audio=soundtrack()
+async function init(){
+ const get=async (name,mode='json')=>{
+  let r=await fetch('assets/'+name)
+  if(!r.ok)throw Error(name)
+  return r[mode]()
+ }
+ const sys=system(...await Promise.all([get('catalog.json'),get('orbits.json'),get('orbits.bin','arrayBuffer')]))
+ sys.update(Date.now())
+ let visits=new Set(),mute=false,activated=false,lastWarp=false,timer
+ try{visits=new Set(JSON.parse(localStorage.getItem('odyssey-surveys')||'[]'));mute=localStorage.getItem('odyssey-muted')=='yes'}catch{}
+ function notify(msg){
+  let el=$('message');el.textContent=msg;el.style.opacity=1
+  clearTimeout(timer);timer=setTimeout(()=>el.style.opacity=0,2600)
+ }
+ function record(b){
+  if(visits.has(b.id))return
+  visits.add(b.id)
+  try{localStorage.setItem('odyssey-surveys',JSON.stringify([...visits]))}catch{}
+ }
+ function event(name,b){
+  audio.fx(name)
+  if(name=='arrive'){
+   record(b)
+   notify('已抵達 '+b.name+'   ·   探索紀錄 '+visits.size)
+   if(lastWarp){
+    $('flash').classList.remove('jump');void $('flash').offsetWidth;$('flash').classList.add('jump')
+   }
+   lastWarp=false
+  }
+  if(name=='hit')notify('碰撞警告  ·  '+b.name+'  ·  船體 '+f.hull+'%')
+  if(name=='brake'){notify('推進中止');lastWarp=false}
+  if(name=='warp'||name=='auto')lastWarp=name=='warp'
+  if(name=='repair'){notify('船體已修復');$('wreck').hidden=true}
+ }
+ const f=flight(sys,event)
+ const view=await createView($('space'),sys,f)
+ record(f.target)
+ function fly(b,mode){
+  f.select(b);view.reset()
+  if(mode=='manual'){f.aim();notify('已鎖定  ·  '+b.name)}
+  else f.start(mode)
+ }
+ const chart=atlas(sys,f,visits,fly,notify)
+ let key=new Set(),sensors=false,closed=false
+ function overlay(){return chart.opened||!$('manual').hidden}
+ function close(){
+  chart.close();$('manual').hidden=$('gears').hidden=true
+  key.clear()
+ }
+ function toggleMap(){
+  if(chart.opened)close()
+  else{close();chart.open()}
+ }
+ function guide(){
+  let open=$('manual').hidden;close();$('manual').hidden=!open
+ }
+ function audioIcon(){
+  icon($('sound'),audio.active?'sound':'mute')
+  $('sound').title=audio.active?'靜音  N':'開啟音效與配樂  N'
+ }
+ function toggleAudio(){
+  mute=audio.active;activated=true;audio.enable(!mute);audioIcon()
+  try{localStorage.setItem('odyssey-muted',mute?'yes':'no')}catch{}
+ }
+ function unlock(e){
+  if(activated||e.target.closest?.('#sound'))return
+  if(!mute){audio.enable(true);audioIcon()}
+  activated=true
+ }
+ document.addEventListener('pointerdown',unlock)
+ for(let closeBtn of document.querySelectorAll('.close'))closeBtn.onclick=close
+ $('help').onclick=guide;$('openMap').onclick=$('info').onclick=toggleMap
+ $('sound').onclick=toggleAudio
+ $('camera').onclick=()=>{view.cockpit();$('camera').classList.toggle('on',view.cab);notify(view.cab?'駕駛艙視角':'第三人稱視角')}
+ $('scan').onclick=()=>{sensors=!sensors;view.scan(sensors);$('sensor').hidden=!sensors;$('scan').classList.toggle('on',sensors)}
+ if(!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)$('full').hidden=true
+ $('full').onclick=async()=>{
+  let d=document,el=d.documentElement
+  try{
+   if(d.fullscreenElement||d.webkitFullscreenElement)await (d.exitFullscreen||d.webkitExitFullscreen).call(d)
+   else await (el.requestFullscreen||el.webkitRequestFullscreen).call(el)
+  }catch{notify('此瀏覽器無法使用全螢幕')}
+ }
+ $('pilot').onclick=()=>{view.reset();f.start('auto')}
+ $('warp').onclick=()=>{view.reset();f.start('warp')}
+ $('pin').onclick=()=>{view.reset();f.aim()}
+ $('brake').onclick=f.brake
+ $('repair').onclick=f.repair
+ $('throttle').oninput=e=>{f.set(+e.target.value);adjust()}
+ function adjust(){
+  let g=f.gear
+  $('throttle').value=g
+  document.querySelector('.ticks').style.setProperty('--val',g/13*100+'%')
+  $('throttle').setAttribute('aria-valuetext',speed(throttle(g)))
+ }
+ $('dial').onclick=()=>{$('gears').hidden=!$('gears').hidden}
+ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#dial,#gears'))$('gears').hidden=true})
+ gears.forEach((k,i)=>{
+  let btn=document.createElement('button');btn.dataset.g=i
+  btn.textContent=i==1?'500 km/h':speed(k)
+  $('gears').append(btn)
+ })
+ for(let el of document.querySelectorAll('[data-g]'))el.onclick=()=>{f.set(+el.dataset.g);$('gears').hidden=true;adjust()}
+ addEventListener('keydown',e=>{
+  if(e.code=='Escape'){close();view.reset();return}
+  if(e.target.id=='query'||e.ctrlKey||e.altKey||e.metaKey)return
+  if(!f.hull){if(e.code=='Enter')f.repair();return}
+  if(e.code=="KeyN"&&!e.repeat){toggleAudio();return}
+  if(e.code=='KeyM'&&!e.repeat){toggleMap();return}
+  if(e.code=='KeyH'&&!e.repeat){guide();return}
+  if(overlay())return
+  unlock(e)
+  if(e.code.startsWith('Arrow')||e.code=='Space')e.preventDefault()
+  key.add(e.code)
+  if(e.repeat&&e.code!='KeyW'&&e.code!='KeyS')return
+  let hot={KeyC:'camera',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
+  if(hot[e.code])$(hot[e.code]).click()
+  if(e.code=='KeyW')f.set(Math.floor(f.gear+.001)+1)
+  if(e.code=='KeyS')f.set(Math.ceil(f.gear-.001)-1)
+ })
+ addEventListener('keyup',e=>key.delete(e.code));addEventListener('blur',()=>key.clear())
+ let pointers=new Map(),canvas=$('space')
+ canvas.oncontextmenu=e=>e.preventDefault()
+ canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId,[e.clientX,e.clientY,e.button])
+ }
+ canvas.onpointerup=canvas.onpointercancel=e=>pointers.delete(e.pointerId)
+ canvas.onpointermove=e=>{
+  let before=pointers.get(e.pointerId)
+  if(!before)return
+  let x=e.clientX,y=e.clientY
+  pointers.set(e.pointerId,[x,y,before[2]])
+  if(pointers.size==2){
+   let other=[...pointers].find(([id])=>id!=e.pointerId)[1]
+   view.zoomBy(Math.max(1,Math.hypot(x-other[0],y-other[1]))/Math.max(1,Math.hypot(before[0]-other[0],before[1]-other[1])))
+   return
+  }
+  let dx=(x-before[0])*.003/view.zoom,dy=(before[1]-y)*.003/view.zoom
+  if(before[2]==2||f.mode!='manual')view.pan(dx,dy)
+  else f.rotate(dx,dy)
+ }
+ canvas.onwheel=e=>{e.preventDefault();view.zoomBy(Math.exp(-e.deltaY*.0015))}
+ canvas.ondblclick=()=>view.reset()
+ document.addEventListener('visibilitychange',()=>{
+  key.clear()
+  if(activated&&!mute){audio.enable(!document.hidden);audioIcon()}
+ })
+ let modeLabel={manual:'手動駕駛',auto:'自動駕駛',warp:'星際穿梭'}
+ function readouts(){
+  let b=f.target,dist=Math.max(0,f.pos.distanceTo(b.p)-b.r),way=b.region
+  if(dist<Math.max(.01,b.r*2))record(b)
+  $('target').textContent=b.name
+  $('target').classList.toggle('long',b.name.length>4)
+  $('english').textContent=b.name==b.english||b.english.length>19?'':b.english.toUpperCase()
+  $('distance').innerHTML=(way?'航點距離':b.id=='Sun'?'距光球':'距表面')+' <b>'+range(dist)+'</b>'
+  let v=speed(f.speed).split(' ')
+  $('dial').firstElementChild.textContent=v[0]
+  $('dial').firstElementChild.style.fontSize=v[0].length>7?'25px':''
+  $('dial').querySelector('small').textContent=v[1]
+  $('frame').textContent=f.ref?f.ref.name:'目標系'
+  $('health').style.setProperty('--val',f.hull+'%')
+  $('health').style.setProperty('--hp',f.hull>55?'#a3e1fc':f.hull>25?'#ffca74':'#ff7155')
+  $('status').querySelector('b').textContent=f.hull+'%'
+  $('mode').innerHTML='<em></em>'+modeLabel[f.mode]
+  $('route').hidden=f.mode=='manual'
+  $('pilot').classList.toggle('on',f.mode=='auto')
+  $('pilot').querySelector('span').textContent=f.mode=='auto'?'取消自駕':'自動駕駛'
+  $('warp').querySelector('span').textContent=f.mode=='warp'?'中止穿梭':'星際穿梭'
+  $('route').querySelector('strong').textContent=f.phase
+  $('route').querySelector('span').textContent=f.mode=='auto'?speed(throttle(f.gear))+' 上限 · '+duration(f.eta):'WARP  /  '+duration(f.eta)
+  $('route').querySelector('b').style.width=100*f.progress+'%'
+  if(!f.hull)$('wreck').hidden=false
+  adjust()
+  if(sensors){
+   let r=f.pos.length()/AU
+   let nearest=sys.bodies.filter(b=>b.planet).sort((a,b)=>a.p.distanceTo(f.pos)/a.r-b.p.distanceTo(f.pos)/b.r)[0]
+   let n=nearest.p.distanceTo(f.pos)/nearest.r
+   let field={Earth:31000,Jupiter:428000,Saturn:21000,Mercury:190,Uranus:23000,Neptune:14000}[nearest.id]
+   let mag=field&&n<100?fmt(field/n**3,2)+' nT':'—'
+   let zone=r<.15?'日冕附近':r<2?'內太陽系':r<3.4?'主帶日距':r<30?'外太陽系':r<50?'古柏帶日距':r<90?'散射盤日距':r<122?'日鞘':r<2000?'星際介質':'假想奧爾特雲'
+   $('sensor').innerHTML='<b>環境感測 · 模型估算</b><br>橙線 太陽風　藍線 磁場<br>'+zone+'  /  '+fmt(r,3)+' AU<br>日照 '+(1361/r**2).toPrecision(3)+' W/m²<br>太陽風質子 '+(r<90?(5/r**2).toPrecision(3)+' cm⁻³':'—')+'<br>行星偶極場 '+mag+'<br>塵埃與氣體 · '+(r>122?'星際':'行星際')+'<br>'+new Date(f.time).toISOString().slice(0,19).replace('T',' ')+' UTC'
+  }
+ }
+ let now=performance.now(),since=0,frames=0,slow=0
+ function animate(t){
+  let dt=Math.max(0,(t-now)*.001);now=t
+  requestAnimationFrame(animate)
+  if(document.hidden||overlay())return
+  dt=Math.min(.5,dt)
+  let dx=Number(key.has('ArrowRight')||key.has('KeyD'))-Number(key.has('ArrowLeft')||key.has('KeyA')),dy=Number(key.has('ArrowUp'))-Number(key.has('ArrowDown')),dz=Number(key.has('KeyQ'))-Number(key.has('KeyE'))
+  if(dx||dy||dz)f.rotate(dx*dt*1.24/view.zoom,dy*dt*1.24/view.zoom,dz*dt*1.33)
+  f.tick(dt);view.draw(dt);audio.update(f)
+  let p=view.project(f.target),pin=$('pin')
+  let away=!p.ahead||Math.max(Math.abs(p.x),Math.abs(p.y))>.9
+  let x=p.x,y=p.y
+  if(away){
+   let a=Math.atan2((p.ahead?-1:1)*p.y,(p.ahead?1:-1)*p.x)
+   x=.89*Math.cos(a);y=-.65*Math.sin(a)
+   pin.style.setProperty('--angle',a/deg+45+'deg')
+  }
+  pin.hidden=!Number.isFinite(x)||f.warp>.14||f.pos.distanceTo(f.target.p)<.001
+  pin.classList.toggle('away',away)
+  pin.style.left=(50+50*x)+'%';pin.style.top=(50-50*y)+'%'
+  $('impact').style.opacity=f.shock
+  since+=dt;frames++
+  if(since>.095){readouts();since=0}
+  if(dt>.042)slow++;else slow=Math.max(0,slow-1)
+  if(slow>48&&view.scale>.69){view.low();slow=0}
+ }
+ readouts()
+ view.draw(0)
+ $('loading').hidden=true;now=performance.now();requestAnimationFrame(animate)
+}
+init().catch(error=>{
+ console.error(error)
+ $('loading').querySelector('span').textContent='載入未完成，請確認 WebGL 2 與網路連線後重新整理。'
+})
