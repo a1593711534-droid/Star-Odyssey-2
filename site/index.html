@@ -41,9 +41,14 @@
   <div id="drive">
    <div class="label"><i data-icon="speed"></i>相對速度 <span id="frame"></span></div>
    <button id="dial" title="選擇精確速度"><span>0</span> <small>km/h</small><i data-icon="down"></i></button>
+   <div id="command"></div>
    <div class="ticks"><input type="range" id="throttle" aria-label="調節速度" min="0" max="13" step=".01" value="0"></div>
-   <div class="presets"><button data-g="0">0</button><button data-g="5">1k</button><button data-g="9">1c</button><button data-g="13">5c</button></div>
-   <div id="gears" hidden></div>
+   <div class="presets"><button data-g="0">0</button><button data-g="5">1,000 km/s</button><button data-g="9">1c</button><button data-g="13">5c</button></div>
+   <div id="gears" hidden><form id="exact">
+    <input type="number" id="value" placeholder="輸入速度" min="0" step="any" required aria-label="指定速度">
+    <select id="units" aria-label="速度單位"><option>km/h</option><option>km/s</option><option>c</option></select>
+    <button>設定</button>
+   </form></div>
   </div>
   <div id="actions">
    <button id="brake" class="glass" aria-label="緊急煞車" title="緊急煞車  空白鍵" data-icon="brake"></button>
@@ -67,6 +72,14 @@
     <canvas id="map" aria-label="太陽系黃道面俯視圖"></canvas>
     <div class="caption">黃道面投影 · 距離採對數比例</div>
     <div id="facts"></div>
+    <div id="plan">
+     <label id="observation">觀測位置
+      <select id="height"><option value="wide">遠觀</option><option value="near">近飛</option><option value="fixed">指定高度</option></select>
+     </label>
+     <label hidden id="fixed"><input id="alt" type="number" min=".25" max="1000000" step="any" value="500" aria-label="觀測高度，公里"> km</label>
+     <span id="approach"></span>
+     <label>自駕上限 <select id="limit"></select></label>
+    </div>
     <div class="buttons"><button id="lock" class="glass"><i data-icon="target"></i>鎖定</button><button id="go" class="glass"><i data-icon="pilot"></i>自動駕駛</button><button id="jump" class="gold"><i data-icon="warp"></i>星際穿梭</button></div>
    </div>
   </div>
@@ -77,9 +90,9 @@
   <div class="bar"><h2>飛行指南 <small>FLIGHT MANUAL</small></h2><button class="close" data-icon="close" aria-label="關閉"></button></div>
   <div class="instructions">
    <h3>從地球出發</h3>
-   <p>打開星圖，選擇「月球」，按「自動駕駛」觀察進場。目的地較遠時，可改用「星際穿梭」。靠近天體即可記錄探索成果，無須著陸。</p>
+   <p>打開星圖，選擇「月球」，選「近飛」和自駕上限，再按「自動駕駛」。上限為零時會待命，點左下角速度即可起航。目的地較遠時，可改用「星際穿梭」。靠近天體即可記錄探索成果，無須著陸。</p>
    <div class="keys">
-    <div><kbd>拖曳</kbd>轉向 · 右鍵拖曳環視</div><div><kbd>滾輪</kbd>縮放 · 雙指捏合</div>
+    <div><kbd>拖曳</kbd>轉向 · 右鍵或艦橋內拖曳環視</div><div><kbd>滾輪</kbd>縮放或拉遠 · 雙指捏合</div>
     <div><kbd>W S</kbd>加速與減速</div><div><kbd>← ↑ ↓ →</kbd>調整航向</div>
     <div><kbd>Q E</kbd>滾轉</div><div><kbd>空白</kbd>煞車或中止導航</div>
     <div><kbd>M</kbd>星圖與探索紀錄</div><div><kbd>T</kbd>對準目標 · 點目標框</div>
@@ -88,8 +101,8 @@
     <div><kbd>N</kbd>音效與配樂</div><div><kbd>F</kbd>全螢幕</div>
    </div>
    <h3>速度與避障</h3>
-   <p>點速度數字選檔，或直接拉動刻度。1k 為每秒 1,000 公里。1c 為每秒 299,792.458 公里。手動速度相對於最近抵達的參照天體，自動駕駛可調整巡航上限。超光速、曲率穿梭、護盾與聲音是科幻演繹。</p>
-   <p>手動飛行會撞擊天體，按煞車可中止推進。近距離的星環碎冰與塵埃是視覺取樣。用感測器查看太陽風和磁場示意。星圖中有標示推估尺寸、近似軌道及未確認表面。</p>
+   <p>點速度數字選檔，或直接拉動刻度。1c 為每秒 299,792.458 公里。手動速度相對於最近抵達的參照天體，自動駕駛可調整巡航上限。超光速、曲率穿梭、護盾與聲音是科幻演繹。</p>
+   <p>手動飛行會撞擊天體，按煞車可中止推進。再次按自駕可保留當下航速並交回手動。艦橋內用方向鍵或切換外觀轉向，雙擊可回正。星環碎冰與塵埃為取樣。用感測器查看太陽風和磁場示意。星圖中有標示推估尺寸、近似軌道及未確認表面。</p>
    <p class="credits">天體資料來自 <a href="https://ssd.jpl.nasa.gov/" target="_blank" rel="noopener">NASA/JPL</a> 與 Astronomy Engine。表面貼圖來自 NASA VTAD 及 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>，後者依 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 轉檔縮放。<a href="https://github.com/a1593711534-droid/Star-Odyssey-2#readme" rel="noopener" target="_blank">資料來源與模型限制</a></p>
   </div>
  </div>

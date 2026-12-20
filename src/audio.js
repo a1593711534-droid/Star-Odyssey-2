@@ -1,6 +1,6 @@
 import {clamp} from './system.js'
 export function soundtrack(){
- let ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false
+ let stress,wind,ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false
  function source(f,type,level,to){
   let osc=ctx.createOscillator(),vol=ctx.createGain()
   osc.type=type;osc.frequency.value=f;vol.gain.value=level
@@ -42,6 +42,10 @@ export function soundtrack(){
   noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate)
   let channel=noise.getChannelData(0)
   for(let j=0;j<channel.length;j++)channel[j]=Math.random()*2-1
+  let gust=ctx.createBufferSource();gust.buffer=noise;gust.loop=true
+  wind=ctx.createBiquadFilter();wind.type='bandpass';wind.Q.value=.68
+  stress=ctx.createGain();stress.gain.value=0
+  gust.connect(wind).connect(stress).connect(output);gust.start()
   engine=source(36,'sine',.023);engine.osc.start()
   drive=source(73,'triangle',.003);drive.osc.start()
   let bed=ctx.createBufferSource();bed.buffer=noise;bed.loop=true
@@ -60,7 +64,9 @@ export function soundtrack(){
  function fx(name){
   if(!active)return
   let t=ctx.currentTime
-  if(name=='warp'){
+  if(name==='blocked'||name==='depth'){
+   for(let i=0;i<3;i++)tone(390,t+i*.2,.15,.15,.014,'triangle',286)
+  }else if(name=='warp'){
    tone(43,t,3.8,.28,1.82,'sine',720)
    tone(112,t,3.2,.07,1.66,'triangle',958)
    tone(180,t+1.82,3,.52,.08,'sine',25)
@@ -84,6 +90,11 @@ export function soundtrack(){
  function update(f){
   if(!active)return
   let t=ctx.currentTime,power=clamp(Math.log10(f.speed+1)/6)
+  let env=f.environment,windLevel=env?.buffet||0
+  wind.frequency.setTargetAtTime(240+windLevel*1600,t,.24)
+  stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield,t,.18)
+  let strain=clamp(Math.log10(1+Math.abs(f.thrust))/5)
+  engine.vol.gain.setTargetAtTime(.023+strain*.072+f.shield*.018,t,.1)
   engine.osc.frequency.setTargetAtTime(34+power*32+f.warp*26,t,.19)
   drive.osc.frequency.setTargetAtTime(67.6+power*64+f.warp*58,t,.27)
   drive.vol.gain.setTargetAtTime(.007+.056*power,t,.18)
@@ -91,7 +102,7 @@ export function soundtrack(){
   rumble.gain.setTargetAtTime(.045+power*.08+f.warp*.18,t,.14)
   if(t+.14<next)return
   let chords=[[38,45,52,57,64],[34,41,50,57,60],[41,48,53,57,64],[36,43,50,55,62],[38,45,53,60,65],[31,38,46,53,62],[34,41,48,53,60],[36,43,50,52,57]]
-  let chord=chords[bar%8],at=Math.max(t+.06,next)
+  let chord=chords[(bar+(env?.solar?3:env?.rho?1:0))%8],at=Math.max(t+.06,next)
   for(let [i,n] of chord.entries()){
    let hz=440*2**((n-69)/12)
    for(let detune of [-.002,.002])tone(hz*(1+detune),at+i*.19,13,.047,3.1,'sine',hz*(1-detune),detune*312)

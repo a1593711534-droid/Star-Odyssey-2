@@ -101,10 +101,11 @@ export function system(catalog,info,data){
  ]
  for(let [id,name,label,au,ang] of regions)add(id,name,label,0,'深空航點',{a:au*AU,ang,region:true,color:'90cfed'})
  let saturn=lookup.Saturn
+ add('ice','土星 B 環近飛','B ring flyby',0,'星環航點',{region:true,parent:saturn,a:108000})
  add('cassini','卡西尼縫','Cassini Division',0,'星環航點',{region:true,parent:saturn,a:119500})
  function locate(b,date,t,seconds,gal){
   if(b.region){
-   if(b.id=='cassini')b.p.copy(V(119500,2,0).applyQuaternion(plane(saturn.axis))).add(saturn.p)
+   if(b.id==='cassini'||b.id==='ice')b.p.copy(V(b.a,b.id==='ice'?.092:2,0).applyAxisAngle(up,b.id==='ice'?seconds*Math.sqrt(37931207/b.a**3):0).applyQuaternion(plane(saturn.axis))).add(saturn.p)
    else if(b.id.startsWith('L'))b.p.copy(lookup.Jupiter.p).applyAxisAngle(up.clone().applyQuaternion(ecliptic),b.id=='L4'?Math.PI/3:-Math.PI/3)
    else b.p.set(b.a,0,0).applyAxisAngle(up,b.ang).applyQuaternion(ecliptic)
    return
@@ -140,5 +141,5 @@ export function system(catalog,info,data){
   last=[date,date.tt,seconds,JupiterMoons(date)]
   for(let b of bodies)locate(b,...last)
  }
- return {bodies,lookup,update,addMinor,counts:catalog.counts}
+ return {bodies,ringBodies:bodies.filter(b=>b.rings),lookup,update,addMinor,counts:catalog.counts}
 }

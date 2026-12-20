@@ -1,3 +1,6 @@
+import {gears,throttle} from './flight.js'
+import {targetHeight,altitude,fluid} from './environment.js'
+import {speed} from './system.js'
 import {AU,C,LY,V,fmt,range,duration,ecl,kepler,groups,deg,clamp} from './system.js'
 const $=s=>document.getElementById(s)
 const response=async url=>{
@@ -14,11 +17,14 @@ const regionText={
  pause:'太陽風電漿與星際介質交界，航點取 122 AU，實際位置隨方向及時間改變。',
  oort:'推測存在的球殼狀冰質小天體群，尚無直接觀測。航點位於假想內緣。',
  year:'距日一儒略光年。以光速直飛此距離需 365.25 天，以 500 km/h 約需 216 萬年。',
+ ice:'B 環上方 92 公尺。冰粒分布為統計示意，高速穿越密集環面會損傷艦體。',
  cassini:'土星 A 環與 B 環之間較稀疏的區域。航點在環面上方 2 公里。'
 }
 function desc(b){
  if(b.region)return regionText[b.id]
  if(!b.map)return '表面未採用實測圖，形狀與紋理為示意。'
+ if(b.id==='Earth')return b.dem?'Blue Marble 地形 · 取樣 0.125°，高程範圍 0 至 6.4 km。':'地球測高未載入，使用平均半徑。'
+ if(b.id==='Moon')return b.dem?'LOLA 測高網格 · 水平取樣 0.125°，高程量化 100 m。':'月面測高未載入，使用平均半徑。'
  if(b.id=='Sun')return '光球層與日冕的視覺模擬。'
  if(['Jupiter','Saturn','Venus','Uranus','Neptune','Titan'].includes(b.id))return '顯示雲層或大氣外觀。'
  return '表面採合成影像，包含補繪區域。'
@@ -34,7 +40,22 @@ export function atlas(sys,f,visits,fly,notify){
   btn.onclick=()=>{filter=k;search=$('query').value='';page=0;refresh()}
   $('filters').append(btn)
  }
+ function height(){
+  return $('height').value==='fixed'?clamp(+$('alt').value,.25,1e6):$('height').value
+ }
+ function plan(){
+  const h=height()
+  $('fixed').hidden=sel.region||typeof h!=='number'
+  $('observation').hidden=sel.region
+  $('approach').textContent=sel.region?'區域航點':(sel.id==='Sun'?'光球上方 ':fluid(sel)?'雲頂上方 ':'高度 ')+range(targetHeight(sel,h))
+ }
+ $('height').onchange=plan;$('alt').oninput=plan
  function open(){
+  $('height').value=typeof f.observation==='number'?'fixed':f.observation
+  $('limit').replaceChildren()
+  for(let n of [...new Set([...gears.keys(),f.gear])].sort((a,b)=>a-b)){
+   $('limit').add(new Option(n?speed(throttle(n)):'0 · 待命',String(n),false,n===f.gear))
+  }
   opened=true;sel=f.target
   filter=sel.region?'zone':sel.kind=='矮行星'?'dwarf':sel.planet||sel.id=='Moon'?'home':sel.sat?'moon':'minor'
   search=$('query').value='';page=0
@@ -144,13 +165,14 @@ export function atlas(sys,f,visits,fly,notify){
  }
  function highlight(){
   for(let btn of $('objects').querySelectorAll('button'))btn.classList.toggle('selected',btn.dataset.id==sel.id)
-  const b=sel,dist=Math.max(0,b.p.distanceTo(f.pos)-b.r)
+  plan()
+  const b=sel,dist=Math.max(0,altitude(b,f.pos))
   let name=b.name+(b.english==b.name?'':'  '+b.english)
   let div=$('facts');div.replaceChildren()
   let h=document.createElement('h2'),sub=document.createElement('small')
   h.textContent=name;sub.textContent=b.kind;h.append(sub);div.append(h)
   function p(str){let el=document.createElement('p');el.textContent=str;div.append(el)}
-  p('航距 '+range(dist)+'　·　光行時 '+duration(dist/C))
+  p((fluid(b)?b.id==='Sun'?'距光球 ':'距雲頂 ':b.region?'距航點 ':'距表面 ')+range(dist)+'　·　光行時 '+duration(dist/C))
   if(b.r)p((b.rUnknown&&!b.estimate?'半徑未確認，使用 1 km 代理':(b.estimate?'估計':'')+'半徑 '+range(b.r))+(b.per?'　·　公轉 '+(b.per>800?fmt(b.per/365.25,2)+' 年':fmt(b.per,3)+' 天'):''))
   p((b.method||'示意航點')+'　·　'+desc(b))
   requestAnimationFrame(draw)
@@ -211,7 +233,7 @@ export function atlas(sys,f,visits,fly,notify){
   let near=clicks.find(([x,y])=>Math.hypot(x-e.clientX+r.left,y-e.clientY+r.top)<15)
   if(near)select(near[2])
  }
- for(let [id,action] of [['lock','manual'],['go','auto'],['jump','warp']])$(id).onclick=()=>{close();fly(sel,action)}
+ for(let [id,action] of [['lock','manual'],['go','auto'],['jump','warp']])$(id).onclick=()=>{close();fly(sel,action,height(),+$('limit').value)}
  addEventListener('resize',draw)
  return {open,close,get opened(){return opened}}
 }

@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {throttle} from './flight.js'
+import {terrainSurface} from './terrain.js'
+import {axes} from './environment.js'
 import {instruments,surfaceFinish} from './instruments.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {V,up,minus,deg,C,AU,clamp,fmt,speed,range} from './system.js'
@@ -42,20 +45,20 @@ function shipDisplay(cockpit){
  canvas.width=1400;canvas.height=224
  let map=new T.CanvasTexture(canvas)
  map.colorSpace=T.SRGBColorSpace
- let mesh=new T.Mesh(new T.PlaneGeometry(1.026,.164),new T.MeshBasicMaterial({map}))
- mesh.position.set(0,-.442,-1.008)
+ let mesh=new T.Mesh(new T.PlaneGeometry(2.59,.414),new T.MeshBasicMaterial({map}))
+ mesh.position.set(0,-.805,-2.34)
  cockpit.add(mesh)
  return f=>{
   ctx.fillStyle='#03111b';ctx.fillRect(0,0,1400,224)
   function label(text,x,y,size,color='#9aeaff'){
    ctx.fillStyle=color;ctx.font=size+'px Raj, sans-serif';ctx.fillText(text,x,y)
   }
-  label('VELOCITY    /    REL',42,49,26);label(speed(f.speed),42,133,62,'white')
+  label('REL   /   '+f.ref.english.slice(0,14).toUpperCase(),42,49,26);label(speed(f.speed),42,133,62,'white')
   label('NAV   /   '+f.mode.toUpperCase(),544,49,27,'#ffc672')
   label(f.target.english.slice(0,14).toUpperCase(),544,121,45,'white')
   label(range(f.pos.distanceTo(f.target.p)),544,185,36)
   label('INTEGRITY   '+f.hull+'%',1040,49,30)
-  label('ODYSSEY    //    02',1040,183,29,'#ffa856')
+  label(f.shield>.2?'SHIELD  '+Math.round(f.shield*100)+'%':f.environment?'ALT   '+range(f.environment.h):f.mode==='auto'?'CAP  '+speed(throttle(f.gear)):'ODYSSEY    //    02',1040,183,27,'#ffa856')
   for(let i=0;i<32;i++){
    ctx.fillStyle=i<f.hull*.32?'#7bdbff':'#293746'
    ctx.fillRect(1040+i*10,76,6,46)
@@ -89,36 +92,48 @@ function ringSystem(b,geo,tex,mobile){
  }}
 }
 function cockpitDust(layer,rock){
- let group=new T.Group(),rand=rng(57),m=new T.MeshStandardMaterial({color:0x93928f,roughness:.92})
- let field=new T.InstancedMesh(rock,m,280)
+ let group=new T.Group(),rand=rng(57),m=new T.MeshStandardMaterial({color:0xe3eaf1,roughness:.83,flatShading:true})
+ let field=new T.InstancedMesh(rock,m,4400)
  let local=[]
- for(let i=0;i<280;i++){
-  local.push({x:rand()-.5,y:rand()-.5,z:rand()-.5,a:rand()*7,size:rand()**4*1.22+.04})
+ for(let i=0;i<4400;i++){
+  local.push({x:rand()-.5,y:rand()-.5,z:rand()-.5,a:rand()*7,size:rand()**3*2.2+.08})
  }
  field.frustumCulled=false
- group.add(field);layer.add(group)
+ group.add(field);layer.add(group);group.scale.setScalar(.001)
  let mat=new T.Object3D()
  return (b,f,tm)=>{
-  group.visible=!!b
-  if(!b)return
-  for(let [i,d] of local.entries()){
-   mat.position.set(((d.x+tm*.018)%1+1)%1-.5,d.y*.13,d.z).multiplyScalar(245)
-   mat.scale.setScalar(d.size)
+  group.visible=!!b&&Math.abs(f.ring?.height)<1.5
+  if(!group.visible)return
+  const zone=f.ring
+  field.count=Math.ceil(4400*zone.density)
+  const radial=f.pos.clone().sub(b.p).addScaledVector(b.axis,-zone.height).normalize()
+  const along=V().crossVectors(b.axis,radial)
+  const speed=Math.sqrt(({Saturn:37931207,Jupiter:126686530,Uranus:5793950,Neptune:6835100}[b.id]||1)/zone.r)
+  for(let i=0;i<field.count;i++){
+   const d=local[i]
+   // Co-orbiting flyby view. Differential angular speed gives the nearby ice shear.
+   const width=i%4===0?550:2700
+   const drift=f.ref.id==='ice'?0:speed*1000
+   const shift=tm*(drift-speed*d.z*width*1.5/zone.r)
+   const x=((d.x*width+shift)%width+width*1.5)%width-width*.5
+   const z=((d.z*width-zone.r*1000)%width+width*1.5)%width-width*.5
+   mat.position.set(x,d.y*22-zone.height*1000,z)
+   mat.scale.set(d.size,d.size*.63,d.size*1.3)
    mat.rotation.set(d.a+tm*.21,d.a,tm*.05)
    mat.updateMatrix();field.setMatrixAt(i,mat.matrix)
   }
   field.instanceMatrix.needsUpdate=true
-  group.quaternion.copy(f.att).invert().multiply(b.rotation)
+  group.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(along,b.axis,radial))
  }
 }
 export async function createView(canvas,sys,f){
  let mobile=navigator.maxTouchPoints>0
  let renderer=new T.WebGLRenderer({canvas,alpha:false,antialias:true,logarithmicDepthBuffer:true,powerPreference:'high-performance'})
  renderer.autoClear=false
- const sky=new T.Scene(),world=new T.Scene(),bay=new T.Scene()
- const camera=new T.PerspectiveCamera(55,1,.000001,3e14),chase=new T.PerspectiveCamera(55,1,.02,350)
+ const sky=new T.Scene(),world=new T.Scene(),bay=world
+ const camera=new T.PerspectiveCamera(55,1,.000001,3e14)
  const modelLoader=new GLTFLoader(),loader=new T.TextureLoader(),textures=new Map()
- let frame=0,tm=0,cab=false,zoom=1,free=new T.Quaternion(),sensors=false,renderScale=mobile?1:Math.min(devicePixelRatio,1.5)
+ let frame=0,tm=0,cab=false,zoom=1,distance=1,free=new T.Quaternion(),sensors=false,renderScale=mobile?1:Math.min(devicePixelRatio,1.5)
  function load(name,low=false){
   let key=name+(low&&small.includes(name)?'-sm':'')
   if(!textures.has(key))textures.set(key,loader.loadAsync(media+key+'.webp').then(t=>{
@@ -131,7 +146,7 @@ export async function createView(canvas,sys,f){
   load('stars'),load('earth',true),load('earth_clouds',true),load('earth_nightmap'),load('rings')
  ])
  let geom=Object.fromEntries(kit.children.map(o=>[o.name,o.geometry]))
- let sU=uniforms({tm:0,aspect:1,focus:.5,att:new T.Matrix3(),stars,effect:0,warp:0,sun:V(),sunR:0})
+ let sU=uniforms({tm:0,aspect:1,focus:.5,att:new T.Matrix3(),stars,effect:0,warp:0,sun:V(),sunR:0,zenith:V(),airTint:V(),heightKm:0,airLevel:0,cloudBase:0,cloudDepth:1,cloudCover:0,submerged:0})
  let back=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:sU,vertexShader:quadV,fragmentShader:skydome,depthWrite:false,depthTest:false}))
  back.frustumCulled=false;back.renderOrder=-10;sky.add(back)
  let pinpoints=skyStars(sky)
@@ -142,10 +157,24 @@ export async function createView(canvas,sys,f){
  rim.position.set(4,4,-5)
  bay.add(hull,interior,keyLight,fill,rim,new T.HemisphereLight(0xc5d8f5,0x49546b,1.06))
  let lightCraft=surfaceFinish(renderer,bay,hull,interior),scanner=instruments(world,sys)
+ hull.scale.setScalar(.001);interior.scale.setScalar(.001)
  let lcd=shipDisplay(interior)
+ const chart=new T.Group()
+ chart.position.set(0,-.64,5);interior.add(chart)
+ for(let i=1;i<=5;i++){
+  const r=i*.25
+  const orbit=new T.Mesh(new T.RingGeometry(r-.005,r+.005,96),new T.MeshBasicMaterial({color:0x6edbff,transparent:true,opacity:.62,side:T.DoubleSide}))
+  orbit.rotation.x=-Math.PI*.5
+  chart.add(orbit)
+  const dot=new T.Mesh(new T.SphereGeometry(.052,10,8),new T.MeshBasicMaterial({color:i===3?0xffb44d:0x77deff}))
+  dot.position.set(r*Math.sin(i*4),0,r*Math.cos(i*4));chart.add(dot)
+ }
+ chart.add(new T.Mesh(new T.SphereGeometry(.104,16,12),new T.MeshBasicMaterial({color:0xffd69f})))
+ const ambient=new T.PointLight(0x6adfff,.000022,.012,2)
+ ambient.position.set(0,1,2);interior.add(ambient)
  let engines=[]
- for(let s of [-1,1])for(let [x,z,size] of [[3.36,5.39,1],[5.76,4.93,.49]]){
-  let glows=[sprite(hull,flare,0x1f9aff,s*x,.15,z+.24,6.9*size,5.1*size),sprite(hull,flare,0x36bcff,s*x,.15,z+.3,11*size,.36*size)]
+ for(let s of [-1,1])for(let [x,z,size] of [[47,150,17]]){
+  let glows=[sprite(hull,flare,0x1f9aff,s*x,0,z+2,7.6*size,7.6*size),sprite(hull,flare,0x36bcff,s*x,0,z+2,11*size,.36*size)]
   let jet=sprite(hull,flare,0x33aaff,s*x,.15,z+1.06,2.3*size,5*size)
   engines.push({jet,glows,size,z})
  }
@@ -153,15 +182,13 @@ export async function createView(canvas,sys,f){
  function bodyView(b){
   let g=new T.Group(),[strength,tint]=air[b.id]||[0,b.color]
   let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:!b.map?3:(strength<.3?4:0)
-  let u=uniforms({tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
+  let u=uniforms({near:0,moon:b.id==='Moon'?1:0,terrain:b.dem?1:0,tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
+  for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover'])u[name]=sU[name]
   let geo=geom.Globe
   if(!b.map&&b.r<230)geo=geom['Rock'+(b.group=='comet'?5:Math.abs([...b.id].reduce((n,x)=>n+x.charCodeAt(0),0))%5)]
   let body=new T.Mesh(geo,new T.ShaderMaterial({uniforms:u,vertexShader:surfaceV,fragmentShader:surface}))
-  if(b.id=='s136108')body.scale.set(1.54,.72,.94)
-  if(b.planet&&b.r>15000&&b.id!='Sun'){
-   let flatten={Jupiter:71492,Saturn:60268,Uranus:25559,Neptune:24764}[b.id]/b.r
-   body.scale.set(flatten,1/flatten**2,flatten)
-  }
+  const terrain=b.dem?terrainSurface(b,body,mobile):null
+  body.scale.copy(axes(b))
   g.add(body)
   if(b.map){
    const assign=t=>{u.day.value=t;u.kind.value=kind}
@@ -186,10 +213,11 @@ export async function createView(canvas,sys,f){
    g.add(tail)
   }
   world.add(g)
-  let entry={g,seen:tm,update(rel){
+  let entry={g,terrain,seen:tm,update(rel){
+   terrain?.update(rel)
    this.seen=tm
    g.position.copy(rel);g.scale.setScalar(b.r)
-   u.tm.value=tm
+   u.tm.value=tm;u.near.value=f.environment?.b===b?clamp((1.16-rel.length()/b.r)/.13):0
    u.sun.value.copy(b.p).negate().normalize()
    u.shade.value=1
    if(b.sat){
@@ -209,25 +237,40 @@ export async function createView(canvas,sys,f){
  function resize(){
   renderer.setPixelRatio(renderScale)
   renderer.setSize(innerWidth,innerHeight,false)
-  camera.aspect=chase.aspect=innerWidth/innerHeight
-  chase.fov=cab?60:49
-  chase.updateProjectionMatrix()
+  camera.aspect=innerWidth/innerHeight
  }
  resize();addEventListener('resize',resize)
  const temp=V(),camQ=new T.Quaternion(),weye=V()
  function draw(dt){
   frame++;tm+=dt
-  let w=f.warp,k=clamp(f.speed/C),power=Math.max(w,k*.9,clamp(Math.log10(f.speed+1)/8))
+  let w=f.warp,k=clamp(f.speed/C),power=Math.max(w,k*.9,clamp(Math.log10(f.speed+1)/8),clamp(f.thrust/1e5))
   camera.fov=(54+8*k+15*w+(camera.aspect<1?10:0))/zoom
   camera.updateProjectionMatrix()
   camQ.copy(f.att).multiply(free)
+  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler(-.235+.095*clamp((300-(f.environment?.h??300))/200),.30,0,'YXZ')))
+  if(cab)camQ.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-.105))
   camera.quaternion.copy(camQ)
+  const chaseKm=distance*(camera.aspect<1?.74:camera.aspect<1.4?.56:.49)
+  camera.position.copy(cab?V(0,.030,-.059).applyQuaternion(f.att):V(.056,.152,1).multiplyScalar(chaseKm).applyQuaternion(camQ))
+  if(f.environment?.buffet)camera.rotateX(f.environment.buffet*Math.sin(tm*29)*.009)
   if(f.shock>.005)camera.rotateZ(Math.sin(tm*66)*f.shock*.06)
   camera.updateMatrixWorld()
   sU.focus.value=Math.tan(camera.fov*deg*.5)
   sU.att.value.setFromMatrix4(camera.matrixWorld)
   sU.sun.value.copy(f.pos).negate().normalize()
   sU.sunR.value=695700/f.pos.length()
+  const env=f.environment
+  sU.airLevel.value=0
+  if(env&&(env.rho||env.solar)){
+   const b=env.b,h=env.h
+   sU.zenith.value.copy(f.pos).sub(b.p).normalize()
+   sU.airTint.value.copy(vec(air[b.id][1]))
+   sU.heightKm.value=h
+   sU.airLevel.value=env.solar?clamp(1-h/2600)*.14:clamp(env.rho*1.64)
+   sU.submerged.value=env.depth?clamp(-h/12):0
+   const layer=({Earth:[4.6,3.7,.89],Mars:[7,7,.14],Venus:[57,12,.96],Titan:[22,16,.66],Sun:[0,250,0]})[b.id]||[14,23,.92]
+   sU.cloudBase.value=layer[0];sU.cloudDepth.value=layer[1];sU.cloudCover.value=layer[2]
+  }
   sU.tm.value=tm;sU.aspect.value=camera.aspect
   sU.effect.value=f.mode=='warp'?w:Math.max(k,w);sU.warp.value=w
   pinpoints.material.opacity=1-sU.effect.value
@@ -245,7 +288,7 @@ export async function createView(canvas,sys,f){
      if(o.material)o.material.dispose()
      if(o.isPoints)o.geometry.dispose()
     })
-    world.remove(v.g);lod.delete(b)
+    v.terrain?.dispose();world.remove(v.g);lod.delete(b)
    }
    for(let [name,promise] of textures){
     if(keep.has(name))continue
@@ -270,20 +313,14 @@ export async function createView(canvas,sys,f){
   }
   dust(inside,f,tm)
   scanner.draw(f,tm)
-  renderer.clear()
-  renderer.render(sky,camera)
-  renderer.clearDepth()
-  renderer.render(world,camera)
-  renderer.clearDepth()
   interior.visible=cab;hull.visible=!cab
-  interior.position.y=.1;interior.scale.x=Math.min(1,camera.aspect/1.53)
-  if(cab&&frame%4==0)lcd(f)
-  camQ.copy(camera.quaternion).invert()
-  keyLight.position.copy(sU.sun.value).applyQuaternion(camQ)
-  let z=(camera.aspect<1?49:camera.aspect<1.4?43:39)+power*5
-  hull.position.set(-z*.038,-z*.145+Math.sin(tm*1.3)*.048,-z)
-  hull.rotation.set(.276+Math.sin(tm*.72)*.01,-.24+f.bank*.43,-.115+f.bank+Math.sin(tm*.8)*.009,'YXZ')
-  if(free.angleTo(new T.Quaternion())>.001)hull.quaternion.premultiply(free.clone().invert())
+  interior.position.set(0,.030,-.059).applyQuaternion(f.att)
+  interior.quaternion.copy(f.att);hull.quaternion.copy(f.att)
+  chart.rotation.y=tm*.12
+  if(cab&&frame%3===0)lcd(f)
+  keyLight.position.copy(sU.sun.value)
+  rim.position.set(4,4,-5).applyQuaternion(f.att)
+  fill.position.set(-6,3,4).applyQuaternion(f.att)
   for(let {jet,glows,size,z} of engines){
    glows[0].material.opacity=.75+.24*power+.034*Math.sin(tm*21)
    jet.material.opacity=.18+power*.76
@@ -291,15 +328,18 @@ export async function createView(canvas,sys,f){
    jet.position.z=z+(.5+power*4)*size
   }
   lightCraft(cab)
-  renderer.render(bay,chase)
+  renderer.clear()
+  renderer.render(sky,camera)
+  renderer.clearDepth()
+  renderer.render(world,camera)
  }
  function project(b){
-  weye.copy(b.p).sub(f.pos).applyQuaternion(camQ)
+  weye.copy(b.p).sub(f.pos).applyMatrix4(camera.matrixWorldInverse)
   let ahead=weye.z<0
   let v=weye.clone().project(dummy())
   return {x:v.x,y:v.y,ahead}
  }
  const proj=new T.PerspectiveCamera()
  function dummy(){proj.projectionMatrix.copy(camera.projectionMatrix);return proj}
- return {draw,resize,project,scan:scanner.toggle,get cab(){return cab},cockpit(){cab=!cab;free.identity();resize()},get zoom(){return zoom},zoomBy(n){zoom=clamp(zoom*n,1,10)},reset(){zoom=1;free.identity()},pan(dx,dy){free.multiply(new T.Quaternion().setFromEuler(new T.Euler(dy,-dx,0,'YXZ')))},low(){renderScale=Math.max(.68,renderScale*.8);resize()},get scale(){return renderScale}}
+ return {draw,resize,project,scan:scanner.toggle,get cab(){return cab},cockpit(){cab=!cab;zoom=distance=1;free.identity();resize()},get zoom(){return zoom},zoomBy(n){const scale=zoom*n/distance;zoom=clamp(scale,1,10);distance=cab?1:clamp(1/scale,1,200)},reset(){zoom=distance=1;free.identity()},pan(dx,dy){free.multiply(new T.Quaternion().setFromEuler(new T.Euler(dy,-dx,0,'YXZ')))},low(){renderScale=Math.max(.68,renderScale*.8);resize()},get scale(){return renderScale}}
 }

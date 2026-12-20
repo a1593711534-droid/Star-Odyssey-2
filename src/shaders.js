@@ -16,7 +16,8 @@ export const quadV=`varying vec2 p;void main(){p=position.xy;gl_Position=vec4(p,
 export const skydome=`
 varying vec2 p;
 uniform float tm,aspect,focus,effect,warp,sunR;
-uniform vec3 sun;
+uniform vec3 sun,zenith,airTint;
+uniform float airLevel,heightKm,cloudBase,cloudDepth,cloudCover,submerged;
 uniform mat3 att;
 uniform sampler2D stars;
 `+noise+`
@@ -60,6 +61,34 @@ void main(){
   c+=trail*vec3(.55,.83,1.)*(effect*.9+warp*3.)*smoothstep(.07,.5,r);
   c+=warp*warp*(deep*pow(mist,2.)*2.+vec3(.53,.79,1.)*.055/(r+.032)+deep*.2*r);
  }
+ // A short local ray march across a stratified cloud deck. Distances are km.
+ if(airLevel>.0001){
+  float h=dot(zenith,dir),light=smoothstep(-.22,.36,dot(zenith,sun));
+  float optical=airLevel*(.24+1./(.055+max(0.,h)));
+  vec3 haze=mix(airTint,vec3(.9,.92,1.),.7*exp(-abs(h)*7.))*(.025+.82*light);
+  haze+=vec3(1.,.75,.44)*pow(max(0.,dot(dir,sun)),19.)*.62;
+  c=mix(c,haze,1.-exp(-optical));
+  if(cloudCover>.01){
+   vec3 east=normalize(cross(zenith,abs(zenith.y)<.96?vec3(0,1,0):vec3(1,0,0)));
+   vec3 north=cross(zenith,east);
+   float opacity=0.,scatter=0.;
+   float stepKm=cloudDepth*.46;
+   float start=max(0.,(cloudBase-heightKm)/max(.04,abs(h))*sign(h)-stepKm*2.);
+   for(int i=0;i<12;i++){
+    float s=start+(float(i)+.35)*stepKm;
+    float z=(heightKm+h*s-cloudBase)/cloudDepth;
+    if(abs(z)>1.)continue;
+    vec2 xz=vec2(dot(east,dir),dot(north,dir))*s/cloudDepth+zenith.xz*70.+vec2(.008*tm,.001*tm);
+    float water=fb(xz*.86+vec2(z*.3,z*.65))+.2*n2(xz*6.+z);
+    float a=clamp((water-.39)*2.2,0.,1.)*(1.-smoothstep(.38,1.,abs(z)))*cloudCover;
+    scatter+=(1.-opacity)*a*(.72+.18*z+.18*water);
+    opacity+=(1.-opacity)*a;
+    if(opacity>.97)break;
+   }
+   c=c*(1.-opacity)+mix(airTint,vec3(1.),.62)*scatter*(.075+light);
+  }
+  c=mix(c,airTint*(.13+.44*light),submerged);
+ }
  gl_FragColor=vec4(c,1.);
 }`
 export const surfaceV=`
@@ -72,7 +101,7 @@ void main(){
  pos=position;
  norm=normalize(mat3(modelMatrix)*normal);
  vec4 w=modelMatrix*vec4(position,1.);
- view=-w.xyz;
+ view=cameraPosition-w.xyz;
  gl_Position=projectionMatrix*viewMatrix*w;
  #include <logdepthbuf_vertex>
 }`
@@ -81,7 +110,8 @@ const header=`
 #include <logdepthbuf_pars_fragment>
 varying vec2 tex;
 varying vec3 norm,view,pos;
-uniform float tm,air,kind,detail,shade;
+uniform float tm,air,kind,detail,shade,near,moon,terrain,airLevel,heightKm,cloudBase,cloudDepth,cloudCover;
+uniform vec3 zenith;
 uniform vec3 sun,tint,pole;
 uniform sampler2D day,cloud,night,ring;
 `
@@ -92,6 +122,7 @@ void main(){
  float mu=clamp(dot(N,V),0.,1.),nd=dot(N,sun);
  float edge=1.-mu;
  vec2 uv=tex;
+ if(terrain>.5&&near>0.)uv=vec2(.5-atan(pos.z,pos.x)*.15915494,acos(clamp(normalize(pos).y,-1.,1.))*.3183099);
  vec3 base=texture2D(day,uv).rgb;
  float cloudiness=0.;
  vec3 glow=vec3(0.);
@@ -99,6 +130,7 @@ void main(){
  if(kind==1.){
   vec2 p=tex*vec2(382.,191.);
   float t=fb(p+vec2(tm*.11,0.));
+  t+=near*.6*fb(p*9.+vec2(0.,tm*.15));
   vec3 photo=vec3(1.7,1.14,.61)*base*1.14+vec3(.42,.19,.041)*t;
   gl_FragColor=vec4(photo*(.65+.5*pow(mu,.54))+vec3(1.,.35,.02)*pow(edge,6.),1.);return;
  }
@@ -113,7 +145,9 @@ void main(){
   base=mix(base,vec3(.96,.985,1.)*(.88+.24*(cover-shadow)),cloudiness);
   vec3 city=texture2D(night,uv).rgb;
   glow=pow(city,vec3(1.32))*vec3(1.45,1.13,.76)*(1.-cloudiness*.77)*(1.-smoothstep(-.24,.075,nd));
-  float spec=pow(max(0.,dot(reflect(-sun,N),V)),110.);
+  float swell=near*(fb(pos.xz*16200.+vec2(tm*.08,pos.y*21000.))-.5);
+  base+=isWater*swell*.068;
+  float spec=pow(max(0.,dot(reflect(-sun,N),V)),110.)*(1.+swell);
   base+=spec*vec3(.83,.85,.86)*isWater*(1.-cloudiness);
  }
  if(kind==3.){
@@ -128,6 +162,22 @@ void main(){
   vec3 grad=dFdx(h)*cross(dy,normalize(pos))+dFdy(h)*cross(normalize(pos),dx);
   relief=clamp(dot(grad,sun)/max(.000001,length(cross(dx,dy)))*.0018,-.18,.18);
   base*=.92+.16*grain;
+ }
+ if(near>0.){
+  vec2 ground=(pos.xy+pos.z*.46)*2600.;
+  if(moon>.5){
+   relief*=1.-near;
+   float regolith=fb(ground*7.);
+   float ridges=fb(ground*.85+regolith*.12);
+   base*=mix(1.,.51+.27*regolith+.48*ridges,near);
+   // Sub-grid granular relief is illustrative; the silhouette comes from LOLA.
+   vec3 ddx=dFdx(pos),ddy=dFdy(pos);
+   vec3 fine=dFdx(ridges)*cross(ddy,N)+dFdy(ridges)*cross(N,ddx);
+   relief+=clamp(dot(fine,sun)*.00014/max(length(cross(ddx,ddy)),1.e-12),-.18,.16)*near;
+  }else if(air>.2&&kind!=2.){
+   float cells=fb(ground*vec2(.12,.35)+vec2(tm*.028,0.));
+   base*=mix(1.,.58+.82*cells,near);
+  }
  }
  float lit=pow(max(.0,nd+relief),.52);
  float dayAmount=smoothstep(-.14,.17,nd);
@@ -144,6 +194,41 @@ void main(){
   col+=tint*air*(haze*(.052+.96*sunlit)+.042*dayAmount);
   col+=vec3(1.,.45,.21)*air*pow(max(0.,1.-abs(nd)),18.)*(.09+.37*edge)*smoothstep(.06,.8,mu);
   col+=air*(.5*tint+.5)*pow(edge,15.)*(.06+.65*sunlit);
+ }
+ if(near>.0&&air>.2){
+  // Integrate down-looking rays as well as sky rays. A separate shadow
+  // sample on the sunward side gives shape to the cloud tops.
+  if(airLevel>.0001&&cloudCover>.0&&heightKm<cloudBase+cloudDepth*7.){
+   vec3 east=normalize(cross(zenith,abs(zenith.y)<.96?vec3(0,1,0):vec3(1,0,0)));
+   vec3 north=cross(zenith,east);
+   float down=max(.02,dot(V,zenith));
+   float a=max(0.,(heightKm-cloudBase-cloudDepth)/down);
+   float b=min(length(view),(heightKm-cloudBase+cloudDepth)/down);
+   float stepKm=max(0.,(b-a)/14.);
+   vec2 drift=vec2(.008*tm,.001*tm)+zenith.xz*70.;
+   vec2 toward=vec2(dot(east,sun),dot(north,sun));
+   vec2 ray=-vec2(dot(east,V),dot(north,V))/cloudDepth;
+   float tau=1.,energy=0.;
+   float jitter=.45+.1*hash(floor(gl_FragCoord.xy));
+   for(int i=0;i<14;i++){
+    if(tau<.015||stepKm<.0001)break;
+    float dist=a+(float(i)+jitter)*stepKm;
+    float z=(heightKm-cloudBase-down*dist)/cloudDepth;
+    vec2 q=ray*dist+drift;
+    vec2 p=q*2.8+vec2(z*.32,z*.11);
+    float field=fb(p)+.12*n2(q*25.+z);
+    float density=smoothstep(.48,.78,field-.32*z*z)*cloudCover;
+    float alpha=1.-exp(-density*min(1.35,stepKm/cloudDepth)*5.);
+    float shadow=n2((p+toward*.27)*1.6);
+    float scatter=(.35+.34*z+.44*(1.-shadow))*(.77+.25*field);
+    energy+=scatter*tau*alpha;
+    tau*=1.-alpha;
+   }
+   vec3 cloudColor=mix(tint,vec3(1.),kind==2.?.78:.34);
+   col=col*tau+cloudColor*energy*(.055+.93*dayAmount);
+  }
+  float path=near*air*(1.-exp(-length(view)*(kind==2.?.013:.004)));
+  col=mix(col,tint*(.08+.8*dayAmount),path*.84);
  }
  gl_FragColor=vec4(col,1.);
 }`
@@ -162,18 +247,19 @@ void main(){
 export const ringV=`
 #include <common>
 #include <logdepthbuf_pars_vertex>
-varying vec3 rp;
+varying vec3 rp,ringEye;
 uniform vec3 dims;
 void main(){
  float t=length(position.xz)-1.;
  rp=vec3(normalize(position.xz)*mix(dims.x,dims.y,t),position.y*dims.z).xzy;
- gl_Position=projectionMatrix*modelViewMatrix*vec4(rp,1.);
+ ringEye=(modelViewMatrix*vec4(rp,1.)).xyz;
+ gl_Position=projectionMatrix*vec4(ringEye,1.);
  #include <logdepthbuf_vertex>
 }`
 export const ringF=`
 #include <common>
 #include <logdepthbuf_pars_fragment>
-varying vec3 rp;
+varying vec3 rp,ringEye;
 uniform vec3 dims,lightDir;
 uniform float band;
 uniform sampler2D rings;
@@ -193,5 +279,8 @@ void main(){
   a=band==2.?(.04+.43*thin):band==3.?.08+.25*thin:.11+.84*thin;
   col=vec3(.63,.7,.76);
  }
- gl_FragColor=vec4(col*structure*(.1+.86*shad),clamp(a*1.13,0.,1.));
+ float km=length(ringEye);
+ float gap=smoothstep(.18,1.85,km);
+ float grain=mix(.61+.58*hash(floor(gl_FragCoord.xy)),1.,smoothstep(.5,5.,km));
+ gl_FragColor=vec4(col*structure*(.1+.86*shad)*grain,clamp(a*1.13*gap,0.,1.));
 }`

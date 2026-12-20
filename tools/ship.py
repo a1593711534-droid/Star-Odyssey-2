@@ -61,89 +61,190 @@ def export(n,join=True):
   b.context.object.name=n
  b.ops.export_scene.gltf(filepath=str(dest/(n+'.glb')),export_format='GLB',export_yup=True,export_animations=False,export_cameras=False,export_lights=False)
  b.ops.object.delete(use_global=False)
-# OR-02: pressure vessel, dorsal fairing, optical canopy and layered thermal tiles
-body(0,[(-4.1,.04,1.75,.64),(-2,.1,2.14,1),(2,.14,1.48,.83),(6.4,0,.87,.54),(9.8,0,.32,.2)],'midnight')
-body(0,[(-3.78,.36,1.67,.68),(-1,.66,1.5,.7),(1,.57,1.36,.67),(5,.31,.93,.55),(9.77,.07,.32,.21)],'porcelain')
-body(0,[(-1.35,1.04,.86,.33),(.86,1.2,1,.67),(2.3,1.12,.83,.59),(5.64,.68,.49,.17)],'canopy')
-body(0,[(-3.94,.76,.95,.38),(-1.1,1.1,.97,.49),(.33,1.34,.89,.55),(.75,1.48,.83,.43)],'ash')
-body(0,[(-3.6,1.15,.61,.1),(-1.1,1.56,.52,.12),(.08,1.82,.46,.11)],'porcelain')
-box(0,-4.07,.1,2.22,.16,.85,'alloy',.05)
-for j in range(11):
- box((j-5)*.19,-4.17,.1,.12,.07,.68,'carbon')
- if j%3:box((j-5)*.19,-4.21,.3,.07,.02,.055,'signal',0)
+# ODYSSEY II / survey cruiser. Blender X starboard, Y bow, Z zenith.
+# Length 300 m. Flight origin at the centre of the spine.
+mat('ceramic','eef1ed',.28,.31)
+mat('copper','bb6b34',.72,.28)
+mat('teal','135c76',.47,.28)
+mat('lamp','ffe2b0',.05,.32,2)
+mat('pad','182229',.02,.74)
+mat('green','56ffc6',.01,.24,2)
+def tube(x,y,z,r,length,m,n=24,r2=None):
+ return rod((x,y,z),(x,y+length,z),r,m,n,r2)
+def stripe(x,y,z,w,l,h,m):
+ box(x,y,z,w,l,h,m,0)
+def segment(x,y,z,w,h,length,m):
+ body(x,[(y,z,w*.94,h*.92),(y+length*.12,z,w,h),(y+length*.88,z,w,h),(y+length,z,w*.94,h*.92)],m,.34)
+# Pressure hull, equipment keel and bow shield
+body(0,[(-136,0,15,11),(-107,-1,27,21),(-51,-1,32,23),(34,0,31,23),(96,0,24,19),(138,1,13,12),(149,2,7,6)],'midnight',.8)
+body(0,[(-94,-16,12,7),(-46,-20,17,9),(-11,-23,13,12),(29,-22,13,9),(125,-5,7,5)],'alloy',.6)
+for j,(y,w,h,l) in enumerate([(-108,28,22,20),(-86,31,25,21),(-63,32,25,19),(-42,32,24,16),(-24,33,24,21),(0,32,25,24),(27,31,24,22),(51,29,23,20),(73,28,22,21),(96,24,19,22)]):
+ segment(0,y,0,w,h,l,'porcelain' if j not in [1,4,7] else 'ash')
+ stripe(0,y+l*.5,h+.02,w*.91,l*.62,.6,'midnight')
+ for k in range(6):
+  stripe(0,y+l*(.25+.1*k),h+.5,w*.81,.6,.55,'alloy')
+ for s in (-1,1):
+  stripe(s*w*.55,y+l*.5,h+.22,w*.12,l*.72,.45,'ochre' if j in (2,7) else 'ceramic')
+  stripe(s*w,y+l*.5,1,.63,l*.83,9,'midnight')
+  for deck in (-1,1):
+   for k in range(5):
+    stripe(s*(w+.38),y+l*(.19+.15*k),deck*1.94,.24,l*.084,1.1,'lamp' if random.random()<.31 else 'screen')
+body(0,[(112,0,24,19),(126,0,21,16),(142,1,14,12),(150,1,8,8)],'ceramic',.45)
+body(0,[(88,16,12,4),(100,18,14,5),(135,13,7,3),(147,10,5,2)],'teal',.2)
+# Bridge shell, armoured window eyebrow and aft comms
+body(0,[(24,21,14,5),(46,24,18,8),(69,24,17,8),(79,22,14,5)],'midnight',.6)
+body(0,[(42,29,15,3),(48,30,16,4),(70,30,14,4)],'canopy',.2)
+body(0,[(39,33,16,1),(53,34,17,2),(71,34,14,1)],'ceramic',.26)
+for i in range(-3,4):
+ stripe(i*3.88,70.2,30,3.2,.4,3,'screen')
+for y in [29,-55]:
+ rod((0,y,21),(0,y,39),2,'carbon',12,.82)
+ for h in [30,34,37]:
+  rod((-6,y,h),(6,y,h),.33,'ash')
+ stripe(0,y,39,1.5,1.5,1.6,'port')
+# Shuttle bay with docking lights and approach markings
+segment(0,-135,0,18,14,31,'ash')
+stripe(0,-135.5,0,27,1,18,'carbon')
+for i in range(10):stripe(0,-136.1,-7+i*1.55,24,.2,1.2,'navy')
+stripe(0,-136.5,9,24,.7,.6,'lamp')
 for s in [-1,1]:
- def wing(p,z,h,m,b=.02,shift=(0,0)):
-  return panel([(s*x,y) for x,y in p],z,h,m,b,(s*shift[0],shift[1]))
- def line(x,y,z,w,d,h,m,b=.014):box(s*x,y,z,w,d,h,m,b)
- wing([(1,5.6),(2,4.5),(10.45,-3.7),(10.28,-5.03),(7.6,-4.32),(4,-3.6),(1,-2)],-.27,.54,'midnight',.08)
- wing([(1.22,5.1),(3.45,2.75),(3.38,-3.26),(1.51,-2.51)],.22,.29,'ash')
- wing([(1.22,5.3),(2.25,4.14),(2.17,-1.26),(1.62,-2.92)],.41,.21,'porcelain')
- wing([(3.6,2.6),(9.95,-3.46),(9.9,-4.47),(5.8,-3.74),(4,-2.8)],.23,.095,'porcelain')
- wing([(4.63,.82),(8.31,-2.72),(7.53,-2.34),(4.54,.37)],.33,.03,'midnight',.006)
- wing([(7,-.65),(7.43,-1.04),(7.4,-4.13),(6.96,-4.04)],.335,.04,'ochre')
- wing([(7.6,-1.21),(7.78,-1.4),(7.76,-4.19),(7.59,-4.15)],.335,.04,'midnight')
- wing([(5,-2.14),(6.71,-2.67),(6.7,-3.73),(5,-3.3)],.33,.06,'alloy')
- for j in range(8):line(5.22+j*.18,-2.73-.05*j,.405,.095,.91,.042,'carbon')
- for x in [8.32,8.77,9.22,9.67]:
-  line(x,-4.15-(x-8.3)*.18,.27,.41,.67,.11,'alloy')
- line(9.99,-4.12,.18,.25,2.05,.48,'carbon')
- rod((9.99*s,-5.21,.16),(9.99*s,-2.14,.16),.16,'ash',8,.045)
- line(10,-5.28,.2,.17,.15,.13,'port' if s<0 else 'plasma')
- # double nacelles and vectored exhaust
- for X,Y,S in [(3.36,-5.21,1),(5.76,-4.83,.49)]:
-  x=s*X
-  body(x,[(Y+.44*S,.15,1.07*S,.93*S),(Y+2*S,.19,1.21*S,1.09*S),(Y+6.2*S,.1,1.01*S,.85*S),(Y+9.7*S,0,.57*S,.49*S)],'carbon')
-  body(x,[(Y+1.26*S,.33,1.09*S,.91*S),(Y+3.84*S,.23,1.2*S,1.24*S),(Y+6.41*S,.23,1.04*S,.91*S),(Y+9.71*S,0,.55*S,.61*S)],'porcelain')
-  for i in range(5):
-   line(X,Y+(2+i*.27)*S,.33+(.92+.033*(i+2))*S,1.16*S,.17*S,.075*S,'midnight')
-  for d,l,r,t,m in [(1.5,.91,1.13,1.04,'alloy'),(.98,.47,1.12,1.13,'carbon'),(.87,.13,1.15,1.15,'brass'),(.72,.6,1.1,.98,'midnight'),(.22,.21,.93,.91,'ash'),(.025,.12,.86,.86,'carbon'),(-.1,.04,.72,.72,'plasma'),(-.14,.02,.53,.53,'core')]:
-   rod((x,Y+d*S,.15),(x,Y+(d-l)*S,.15),r*S,m,32,t*S)
-  for i in range(18):
-   a=i*pi/9
-   rod((x+S*cos(a)*1.12,Y+.66*S,.15+S*sin(a)*1.12),(x+S*cos(a),Y+.055*S,.15+S*sin(a)),.087*S,'alloy',6)
- wing([(3.95,-3.61),(4.32,-3.57),(4.26,1.2),(3.98,1.46)],.87,2.28,'midnight',.036,(1.21,-2.93))
- wing([(5.15,-6.53),(5.53,-6.51),(5.48,-1.73),(5.18,-1.52)],3.11,.16,'ochre',.02,(.08,-.22))
- line(5.35,-6.71,3.21,.2,.16,.09,'signal')
- line(2,-2,.69,.24,4,.16,'ochre')
- for j in range(9):
-  line(1.48,-3.94+.25*j,.75,.47,.14,.18,'carbon')
-  line(.87,-3.48+.19*j,1.08+.046*j,.14,.1,.09,'navy')
- for j in range(3):
-  rod((s*(1.61+j*.25),-4.39,.11),(s*(1.61+j*.25),1,.11),.125,'brass' if j==1 else 'alloy')
- for y in (1.6,2.82,4.01):
-  rod((s*.92,y,.92),(s*.39,y,2.08-y*.228),.048,'carbon')
- rod((s*.32,6.6,.72),(s*.21,9.31,.31),.064,'ochre')
- line(2.12,-4,.64,.09,.48,.065,'core')
- rod((s*.16,8.8,0),(s*.16,10.98,0),.044,'alloy',8,.017)
-export('Odyssey')
-# immersive canopy, instrument binnacles and shielded cabling
-for s in [-1,1]:
- rail=[(s*1.25,1.06,-.8),(s*1.07,1.34,-.35),(s*.84,1.36,.41),(s*.52,1.17,.64),(s*.35,.42,.8)]
- for a,d in zip(rail,rail[1:]):
-  rod(a,d,.066,'midnight',8)
-  for delta,m,w in [(.064,'alloy',.021),(-.051,'ash',.012),(.035,'screen',.007)]:
-   rod((a[0]+delta*s,a[1]-.042,a[2]),(d[0]+delta*s,d[1]-.042,d[2]),w,m)
-  rod(a,Vector(a).lerp(Vector(d),.17),.077,'carbon',8)
- box(s*.94,1.17,-.49,.85,.35,.31,'carbon',.06)
- box(s*.84,1.08,-.386,.54,.21,.053,'alloy')
- for j in range(7):
-  box(s*(.626+j*.068),.98,-.353,.05,.084,.045,'ochre' if j==1 else 'navy',.005)
-  box(s*(.626+j*.068),.943,-.345,.03,.008,.006,'signal' if j%4==0 else 'core',.001)
+ def plate(points,z,h,m,bv=.2,shift=(0,0)):
+  panel([(s*x,y) for x,y in points],z,h,m,bv,(s*shift[0],shift[1]))
+ def block(x,y,z,w,d,h,m,bv=.14):
+  box(s*x,y,z,w,d,h,m,bv)
+ for j in range(5):
+  block(13.3,-136.4,-7+j*3.5,.7,.3,1.8,'signal',0)
+ # Braced outriggers, heat exchangers, exposed supply lines
+ plate([(15,66),(33,50),(61,-4),(61,-104),(42,-129),(14,-112)],-7,15,'midnight',1)
+ plate([(20,54),(38,34),(63,-13),(58,-94),(19,-100)],6,3,'ash')
+ plate([(27,41),(35,32),(58,-7),(54,-18),(30,8)],9,1.1,'ochre')
+ for y in [-109,-85,-60,-28,-5,14]:
+  rod((s*24,y,12),(s*48,y-14,8),2.9,'alloy',8)
+  rod((s*25,y+4,12),(s*48,y-10,8),.94,'copper',8)
+ for i in range(4):
+  x=25+i*1.45
+  tube(s*x,-119,13-(i*.65),.63,126,'brass' if i%2 else 'carbon',8)
  for i in range(3):
-  rod((s*(.97+.044*i),.71,-.45),(s*(1.11+.044*i),1.48,-.16),.023,'brass' if i==1 else 'alloy')
- rod((s*.84,1.36,.41),(s*.45,1.41,.7),.031,'carbon')
-box(0,1.33,-.77,2.65,.7,.57,'midnight',.074)
-box(0,1.29,-.47,1.52,.4,.16,'carbon',.036)
-box(0,1.055,-.443,1.08,.064,.205,'alloy',.021)
-box(0,1.023,-.442,1.054,.022,.183,'carbon',.009)
-box(0,1.25,.665,1.26,.38,.2,'carbon',.037)
-for s in [-1,1]:
- rod((s*.04,1.18,.56),(s*.48,1.18,.56),.006,'screen')
- for j in range(4):
-  x=s*(.565+j*.063)
-  rod((x,1.08,-.445),(x,1.01,-.445),.026,'ash',12)
-  rod((x,1.012,-.445),(x,1.003,-.445),.016,'signal' if j==0 else 'carbon',12)
+  y=-79+i*28
+  block(62,y,-1,15,25,3,'alloy')
+  for k in range(9):
+   block(64,y-10+k*2.5,1,10,1.8,.7,'teal',0)
+  block(69,y,1,.72,23,1,'brass',0)
+ # Two-deck outboard habitation module and rescue capsules
+ for j in range(5):
+  y=12+17*j
+  x=34-j*1.8
+  tube(s*x,y,1,5.6,14,'ash',12,5.2)
+  tube(s*x,y+.6,1,5.75,2,'ochre',12)
+  block(x,y+7,6.44,3,7,.55,'navy')
+  for k in range(3):block(x,y+4+k*2.8,6.79,1.8,1,.22,'core',0)
+ # Reactor cowling, segmented magnetic nozzles, luminous cooling channels
+ x=s*47
+ body(x,[(-130,0,18,16),(-99,0,22,21),(-58,0,21,20),(-14,1,18,17),(13,1,14,12),(32,0,8,6)],'carbon',.8)
+ for j,(y,w,h,l) in enumerate([(-125,21,21,24),(-98,22,22,25),(-70,22,21,23),(-41,21,20,26),(-11,18,18,19)]):
+  segment(x,y,0,w,h,l,'ceramic' if j!=2 else 'teal')
+  block(47,y+l*.5,h+.2,15,l*.66,.8,'navy')
+  for k in range(5):
+   block(47,y+l*(.27+k*.11),h+.68,13,1,.31,'alloy' if k else 'plasma',0)
+  block(56.6,y+l*.5,h+.4,2.4,l*.64,.72,'ochre')
+ for y,r,d,r2,m in [(-150,12,1,12,'core'),(-149.9,14,1,14,'plasma'),(-149,15,3,17,'carbon'),(-146,17,2,17,'ash'),(-144,17,6,19,'midnight'),(-138,19,2,19,'brass'),(-136,19,6,18,'alloy'),(-130,18,5,20,'carbon')]:
+  tube(x,y,0,r,d,m,40,r2)
+ for i in range(28):
+  a=i*pi/14
+  rod((x+15.1*cos(a),-148,15.1*sin(a)),(x+19*cos(a),-131,19*sin(a)),.85,'alloy',6)
+  if not i%2:rod((x+17*cos(a),-143,17*sin(a)),(x+19.4*cos(a),-133,19.4*sin(a)),.56,'plasma',6)
+ # Dorsal guidance fins, navigation beacons and RCS quads
+ plate([(52,-113),(56,-114),(56,-61),(52,-59)],16,18,'midnight',.28,(7,-18))
+ plate([(59,-131),(63,-132),(63,-79),(59,-77)],34,1.5,'ochre')
+ block(61,-131,35.4,3,3,1,'port' if s<0 else 'green')
+ for y in (-112,-36):
+  for k in range(3):
+   rod((s*66,y+k*3,0),(s*70,y+k*3,0),1.2,'carbon',12,1.6)
+   rod((s*70,y+k*3,0),(s*70.2,y+k*3,0),.95,'screen',12)
+ for y in (-81,-53,-27,-1):
+  tube(s*18,y,21,3.2,18,'alloy',12)
+  tube(s*18,y+2,21,3.5,3,'brass',12)
+export('Odyssey')
+# Command deck. Eye point at (0,0,0), 24 m wide, 19 m deep with an 8 m clear height.
+box(0,-.5,-2.88,24,19,.4,'carbon')
+box(0,-.5,5.36,24,19,.36,'midnight')
+box(0,-9.92,1.1,24,.32,8,'navy')
+box(0,8.84,-2.1,24,.4,1.2,'navy')
+box(0,8.87,4.53,24,.42,1.4,'midnight')
+for i in range(-5,6):
+ for j in range(8):
+  stripe(i*2,-8.5+j*2.27,-2.65,1.96,2.22,.13,'alloy' if abs(i)>3 else 'navy')
+ box(i*2,-.5,5.04,1.93,18.75,.27,'carbon')
+ for j in range(5):
+  stripe(i*2,-8+j*3.7,4.87,1.12,3.54,.14,'navy')
+  if abs(i)%2:stripe(i*2,-8+j*3.7,4.76,.09,2.9,.06,'lamp')
+for s in (-1,1):
+ # Front and side window spars, pressure seals, secondary lighting
+ for x,lean in [(5.8,-1.35),(10.9,-1.4)]:
+  for shift,r,m,y in [(0,.29,'midnight',8.44),(.28,.13,'alloy',8.49),(-.26,.056,'ash',8.39),(.18,.032,'screen',8.13)]:
+   rod((s*(x+shift),y,-2.3),(s*(x+lean+shift),y,4.6),r,m,8)
+ for z in [-1.6,3.76]:
+  box(s*5.9,8.42,z,11.85,.55,.4,'carbon')
+  stripe(s*5.9,8.11,z,11.85,.08,.08,'alloy')
+  stripe(s*5.9,8.03,z+.1,11.65,.04,.034,'screen')
+ box(s*11.86,-.5,-1.93,.26,19,1.76,'midnight')
+ box(s*11.86,-5,1,.26,10,8,'navy')
+ for y in [-9,-5,-1,3.5,8]:
+  box(s*11.52,y,1.1,.6,.54,8,'alloy')
+  rod((s*11.2,y,3.1),(s*9.5,y,4.9),.33,'carbon',8)
+  stripe(s*11.17,y,1.28,.08,.14,5.6,'lamp')
+  for i in range(3):
+   rod((s*(10.3+i*.28),y,4.3),(s*(10.3+i*.28),y+4,4.3),.086,'copper' if i==0 else 'carbon',8)
+ # Divided operations bays
+ for x,y in [(3.5,4.1),(8,2.5),(8,-3.2),(4.3,-6.5)]:
+  x*=s
+  box(x,y,-1.74,3.14,1.27,1.58,'midnight',.11)
+  box(x,y,-.91,3.32,1.46,.26,'alloy',.07)
+  box(x,y+.27,-.55,2.97,.25,.86,'carbon',.055)
+  for i in (-1,0,1):
+   stripe(x+i*.94,y+.125,-.56,.87,.026,.65,'canopy')
+   for k in range(5):
+    stripe(x+i*.94-.13,y+.09,-.79+k*.11,.28+random.random()*.31,.01,.025,'signal' if k==4 and i==0 else 'screen')
+  for i in range(14):
+   stripe(x-1.32+i*.2,y-.47,-.745,.13,.21,.1,'ochre' if i in (2,8) else 'carbon')
+   stripe(x-1.32+i*.2,y-.61,-.71,.09,.04,.04,'lamp' if i%3==0 else 'screen')
+  # Shock mounted watch seats with head restraints, rails and armrests
+  y-=1.83
+  rod((x,y,-2.7),(x,y,-1.78),.22,'alloy',12)
+  box(x,y,-1.82,1.07,1.09,.36,'pad',.12)
+  box(x,y-.51,-1.03,1.04,.31,1.46,'alloy',.11)
+  box(x,y-.575,-.39,.7,.43,.47,'pad',.09)
+  box(x,y-.7,-.98,.8,.17,.87,'midnight',.07)
+  stripe(x,y-.8,-.64,.45,.055,.035,'screen')
+  for a in [-1,1]:
+   rod((x+a*.53,y-.42,-1.72),(x+a*.53,y+.34,-1.27),.064,'ash',8)
+   box(x+a*.53,y,-1.33,.18,.91,.16,'pad',.04)
+ for j in range(5):rod((s*5.4,-8+j*2,-2.64),(s*5.4,-8+j*2,-1.57),.04,'ash')
+ rod((s*5.4,-8,-1.57),(s*5.4,0,-1.57),.07,'brass')
+ stripe(s*5.4,-3,-2.52,.08,12,.09,'screen')
+ box(s*3.3,-9.58,.2,2.4,.33,5.8,'midnight')
+ stripe(s*3.3,-9.39,.44,.12,.09,4.7,'lamp')
+# Central guidance station and instrument bezel. Runtime displays face the player.
+box(0,2.89,-1.85,3.44,1.47,1.6,'navy',.11)
+box(0,2.81,-1.12,3.71,1.51,.29,'carbon',.08)
+box(0,2.53,-.84,3.03,.25,.59,'alloy',.055)
+box(0,2.39,-.84,2.91,.08,.53,'carbon',.03)
+for s in (-1,1):
+ for k in range(4):
+  x=s*(1.5+k*.11)
+  tube(x,2.13,-.85,.048,.18,'ash',12)
+  tube(x,2.09,-.85,.032,.06,'signal' if not k else 'screen',12)
+ for k in range(10):
+  stripe(s*(.12+k*.14),2.18,-.955,.094,.14,.064,'navy' if k%3 else 'ochre')
+ box(s*1.68,2.59,-.83,.54,.53,.57,'midnight',.053)
+# Aft chart well
+rod((0,-5,-2.62),(0,-5,-1.36),1.12,'carbon',32,1.55)
+rod((0,-5,-1.35),(0,-5,-1.26),1.45,'screen',32)
+box(0,-9.6,.4,4,.31,5.7,'carbon',.05)
+for s in (-1,1):box(s*.96,-9.36,.4,1.87,.18,5.4,'alloy',.05)
 export('Cockpit')
+if '--ship-only' in __import__('sys').argv:
+ raise SystemExit(0)
 b.ops.mesh.primitive_uv_sphere_add(segments=192,ring_count=96,radius=1)
 a=b.context.object
 a.name='Globe'

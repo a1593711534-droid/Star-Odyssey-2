@@ -117,7 +117,7 @@ export function surfaceFinish(renderer,bay,hull,interior){
    shader.vertexShader='varying vec3 coord;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncoord=position;')
    shader.fragmentShader='varying vec3 coord;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
     #include <color_fragment>
-    vec2 q=vec2(coord.x+coord.y*.72,coord.z+coord.y*.43)*vec2(1.44,1.07);
+    vec2 q=vec2(coord.x+coord.y*.72,coord.z+coord.y*.43)*vec2(${craft===hull?'.16,.13':'1.44,1.07'});
     vec2 tile=floor(q), panel=fract(q);
     float mottling=fract(sin(dot(tile,vec2(41.87,17.29)))*4051.72);
     float lint=fract(sin(dot(floor(291.*q),vec2(72.37,51.97)))*158.72);
@@ -131,13 +131,13 @@ export function surfaceFinish(renderer,bay,hull,interior){
  renderer.shadowMap.type=T.PCFSoftShadowMap
  const key=new T.DirectionalLight(0xd3e6ff,2.05)
  key.castShadow=true;key.shadow.mapSize.set(1024,1024)
- Object.assign(key.shadow.camera,{left:-13,right:13,bottom:-12,top:12,near:2,far:76})
+ Object.assign(key.shadow.camera,{left:-.18,right:.18,bottom:-.18,top:.18,near:.04,far:1.2})
  key.shadow.camera.updateProjectionMatrix()
- key.shadow.bias=-.00018;key.shadow.normalBias=.028
+ key.shadow.bias=-.00018;key.shadow.normalBias=.00016
  bay.add(key,key.target)
  return cab=>{
   key.visible=!cab
   key.target.position.copy(hull.position)
-  key.position.copy(hull.position).add(V(-26,18,-7))
+  key.position.copy(hull.position).add(V(-.42,.33,-.16).applyQuaternion(hull.quaternion))
  }
 }
