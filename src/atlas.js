@@ -24,9 +24,9 @@ function desc(b){
  return '表面採合成影像，包含補繪區域。'
 }
 export function atlas(sys,f,visits,fly,notify){
- let opened=false,sel=f.target,filter='home',search='',page=0,cache={},inFlight={},start=0,points=[],samples,clicks=[],list=[],errors=new Set()
+ let opened=false,sel=f.target,filter='home',search='',page=0,cache={},start=0,points=[],samples,clicks=[],errors=new Set()
  let filters={home:'太陽系',moon:'衛星',dwarf:'矮行星',minor:'小天體',zone:'深空',log:'已探索'}
- let cats=['main','near','trojan','outer','comet']
+
  let core=sys.bodies.slice()
  let total=Object.values(sys.counts).reduce((a,b)=>a+b,0)+core.filter(b=>!b.region).length
  for(let [k,n] of Object.entries(filters)){
@@ -47,41 +47,54 @@ export function atlas(sys,f,visits,fly,notify){
    if(opened)draw()
   }).catch(()=>{})
  }
- function close(){$('atlas').hidden=true;opened=false}
- let queue=[],loading=0
- async function loadChunk(key){
-  if(cache[key]||inFlight[key])return
-  inFlight[key]=true;loading++
-  try{
-   const r=await response(key+'.json.gz')
-   let arr=await r.arrayBuffer(),gz=new Uint8Array(arr)[0]==31
-   let data=gz?await new Response(new Blob([arr]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(arr))
-   cache[key]=data;errors.delete(key)
-  }catch(e){errors.add(key)}
-  delete inFlight[key];loading--
-  if(opened&&(search||filter=='log')&&(Object.keys(cache).length%5===0||(!queue.length&&loading==0)))refresh(false)
-  pump()
+ let requestId=0,loading=false,loaded=false,activeKey,activeRows
+ function buttons(enable){for(let id of ['lock','go','jump'])$(id).disabled=!enable}
+ function close(){requestId++;buttons(true);$('atlas').hidden=true;opened=false}
+ async function packed(file){
+  const arr=await (await response(file)).arrayBuffer()
+  if(new Uint8Array(arr)[0]!=31)return JSON.parse(new TextDecoder().decode(arr))
+  return new Response(new Blob([arr]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
  }
- function pump(){while(queue.length&&loading<2)loadChunk(queue.shift())}
- function queueAll(){
-  for(let c of cats)for(let i=0;i<Math.ceil(sys.counts[c]/10000);i++){
-   let k=c+i
-   if(!cache[k]&&!inFlight[k]&&!queue.includes(k))queue.push(k)
+ async function index(){
+  if(loading||loaded)return
+  loading=true
+  try{
+   cache=await packed('names.bin')
+   loaded=true;errors.clear()
+  }catch(e){errors.add('names')}
+  loading=false
+  refresh(false)
+ }
+ async function select(entry){
+  const id=++requestId
+  if(!Array.isArray(entry)){sel=entry;buttons(true);highlight();return}
+  buttons(false)
+  $('facts').textContent='正在載入 '+entry[1]+' 的軌道…'
+  try{
+   const key=Object.keys(cache).find(k=>cache[k].includes(entry))
+   const rows=activeKey===key?activeRows:await packed(key+'.json.gz')
+   if(id!==requestId)return
+   const full=rows.find(r=>r[0]===entry[0])
+   if(!full)throw Error('catalog')
+   activeKey=key;activeRows=rows
+   sel=sys.addMinor(full)
+   buttons(true);highlight()
+  }catch(error){
+   if(id===requestId)$('facts').textContent='軌道未載入，請重選天體或檢查連線。'
   }
-  pump()
  }
  function refresh(reset=true){
   if(!opened)return
   let searchText=search.toLowerCase(),items=[]
   for(let el of $('filters').children)el.classList.toggle('selected',filter==el.dataset.key&&!search)
   if(search||filter=='minor'||filter=='log'){
-   if(reset&&search)queueAll()
+   if(reset&&(search||filter=='log'&&[...visits].some(id=>!sys.lookup[id])))index()
    items=sys.bodies.filter(b=>search?matches([b.id,b.english,b.name,b.sb?.[0],b.sb?.[1]],searchText):filter=='log'?visits.has(b.id):!!b.sb)
    if(search||filter=='log'){
     for(let chunk of Object.values(cache)){
      for(let row of chunk){
       let id='s'+row[0]
-      if(!sys.lookup[id]&&(search?matches([row[0],row[1]],searchText):visits.has(id)))items.push(row)
+      if((search?row[1].toLowerCase().includes(searchText)||row[0].toLowerCase().includes(searchText):visits.has(id))&&!sys.lookup[id])items.push(row)
      }
     }
    }
@@ -89,14 +102,14 @@ export function atlas(sys,f,visits,fly,notify){
   }else items=core.filter(b=>filter=='home'?b.planet&&b.id!='Pluto'||b.id=='Moon':filter=='dwarf'?b.kind=='矮行星':filter=='zone'?b.region:!!b.sat)
   if(filter=='home'&&!search)items.splice(4,0,items.pop())
   if(filter=='moon'&&!search)items.sort((a,b)=>Number(!!b.map)-Number(!!a.map))
-  list=items
+
   function matches(a,t){return a.some(x=>x&&x.toLowerCase().includes(t))}
   function exact(b){return [(b.sb||b)[0],b.english,b.name].some(t=>t?.toLowerCase()==searchText)?1:0}
   let root=$('objects'),y=root.scrollTop
   root.replaceChildren()
   if(filter=='minor'&&!search){
    let text=document.createElement('p')
-   text.textContent='精選天體 · 搜尋可查詢完整目錄'
+   text.textContent='精選天體 · 輸入編號或英文名查詢完整目錄'
    text.className='caption';root.append(text)
   }
   start=page*60
@@ -111,7 +124,7 @@ export function atlas(sys,f,visits,fly,notify){
    caption.textContent=[b.name==b.english?b.kind:b.english,b.parent?.name].filter(Boolean).join('  /  ')
    label.append(caption);item.append(icon,label)
    if(visits.has(b.id))item.append(document.createElement('em'))
-   item.onclick=()=>{sel=Array.isArray(entry)?sys.addMinor(entry):entry;highlight()}
+   item.onclick=()=>select(entry)
    root.append(item)
   })
   if(!items.length)root.textContent=loading?'載入目錄中…':filter=='log'?'飛近一顆天體來建立紀錄。':'沒有符合的天體'
@@ -127,7 +140,7 @@ export function atlas(sys,f,visits,fly,notify){
   }
   root.scrollTop=reset?0:y
   $('indexCount').textContent=search?fmt(items.length)+' 筆符合'+(loading?' · 載入中…':errors.size?' · 部分目錄未載入':''):fmt(total)+' 顆天體  ·  已探索 '+fmt(visits.size)
-  if(reset)highlight()
+  if(reset){requestId++;buttons(true);highlight()}
  }
  function highlight(){
   for(let btn of $('objects').querySelectorAll('button'))btn.classList.toggle('selected',btn.dataset.id==sel.id)
@@ -196,7 +209,7 @@ export function atlas(sys,f,visits,fly,notify){
  $('map').onclick=e=>{
   let r=$('map').getBoundingClientRect()
   let near=clicks.find(([x,y])=>Math.hypot(x-e.clientX+r.left,y-e.clientY+r.top)<15)
-  if(near){sel=near[2];highlight()}
+  if(near)select(near[2])
  }
  for(let [id,action] of [['lock','manual'],['go','auto'],['jump','warp']])$(id).onclick=()=>{close();fly(sel,action)}
  addEventListener('resize',draw)

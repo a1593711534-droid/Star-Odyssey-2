@@ -63,7 +63,8 @@ footer{bottom:max(var(--edge),env(safe-area-inset-bottom));align-items:flex-end}
 #drive{width:clamp(190px,19vw,380px);position:relative}
 .label{font:13px Space,"Microsoft JhengHei",sans-serif;color:#c2d3e3;gap:8px;letter-spacing:.11em}
 .label svg{width:17px;height:17px}
-#frame{color:#93aabf;font:11px Mono;letter-spacing:.08em;max-width:108px;overflow:hidden;white-space:nowrap}
+#modelNote{font-size:12px;color:#dfc192;letter-spacing:.08em;margin-top:9px}
+#frame{text-overflow:ellipsis;color:#93aabf;font:11px Mono;letter-spacing:.08em;max-width:108px;overflow:hidden;white-space:nowrap}
 #dial{gap:9px;align-items:baseline;margin-top:3px;max-width:100%;text-shadow:0 2px 9px #000}
 #dial span{font:44px/.99 Raj;letter-spacing:0}
 #dial small{font:16px Mono;color:#c0d2e6;letter-spacing:.04em}

@@ -186,7 +186,8 @@ export async function createView(canvas,sys,f){
    g.add(tail)
   }
   world.add(g)
-  let entry={g,update(rel){
+  let entry={g,seen:tm,update(rel){
+   this.seen=tm
    g.position.copy(rel);g.scale.setScalar(b.r)
    u.tm.value=tm
    u.sun.value.copy(b.p).negate().normalize()
@@ -231,6 +232,26 @@ export async function createView(canvas,sys,f){
   sU.effect.value=f.mode=='warp'?w:Math.max(k,w);sU.warp.value=w
   pinpoints.material.opacity=1-sU.effect.value
   let inside=null
+  if(frame%120==0){
+   // Keep shared meshes and the launch textures. Release maps for previous flybys.
+   let keep=new Set(['earth-sm','earth_clouds-sm','earth_nightmap','rings','stars'])
+   for(let [b,v] of lod){
+    if(tm-v.seen<12||f.target===b){
+     if(b.map){keep.add(b.map);keep.add(b.map+'-sm')}
+     if(b.id=='Earth')keep.add('earth_clouds')
+     continue
+    }
+    v.g.traverse(o=>{
+     if(o.material)o.material.dispose()
+     if(o.isPoints)o.geometry.dispose()
+    })
+    world.remove(v.g);lod.delete(b)
+   }
+   for(let [name,promise] of textures){
+    if(keep.has(name))continue
+    textures.delete(name);promise.then(t=>t.dispose()).catch(()=>{})
+   }
+  }
   for(let b of sys.bodies){
    if(!b.r)continue
    let rel=temp.copy(b.p).sub(f.pos),dist=rel.length(),angular=b.r/dist

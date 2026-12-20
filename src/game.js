@@ -55,7 +55,7 @@ async function init(){
   }
   if(name=='hit')notify('碰撞警告  ·  '+b.name+'  ·  船體 '+f.hull+'%')
   if(name=='brake'){notify('推進中止');lastWarp=false}
-  if(name=='warp'||name=='auto')lastWarp=name=='warp'
+  if(name=='warp'||name=='auto'){lastWarp=name=='warp';$('message').style.opacity=0}
   if(name=='repair'){notify('船體已修復');$('wreck').hidden=true}
  }
  const f=flight(sys,event)
@@ -180,6 +180,12 @@ async function init(){
   $('target').classList.toggle('long',b.name.length>4)
   $('english').textContent=b.name==b.english||b.english.length>19?'':b.english.toUpperCase()
   $('distance').innerHTML=(way?'航點距離':b.id=='Sun'?'距光球':'距表面')+' <b>'+range(dist)+'</b>'
+  let notes=[]
+  if(b.region)notes.push(b.id=='oort'?'假想區域':'示意航點')
+  else if(!b.map)notes.push('表面示意')
+  if(b.estimate)notes.push('半徑估算')
+  else if(b.rUnknown)notes.push('尺寸未確認')
+  $('modelNote').hidden=!notes.length;$('modelNote').textContent=notes.join(' · ')
   let v=speed(f.speed).split(' ')
   $('dial').firstElementChild.textContent=v[0]
   $('dial').firstElementChild.style.fontSize=v[0].length>7?'25px':''
@@ -194,7 +200,7 @@ async function init(){
   $('pilot').querySelector('span').textContent=f.mode=='auto'?'取消自駕':'自動駕駛'
   $('warp').querySelector('span').textContent=f.mode=='warp'?'中止穿梭':'星際穿梭'
   $('route').querySelector('strong').textContent=f.phase
-  $('route').querySelector('span').textContent=f.mode=='auto'?speed(throttle(f.gear))+' 上限 · '+duration(f.eta):'WARP  /  '+duration(f.eta)
+  $('route').querySelector('span').textContent=f.mode=='auto'?speed(throttle(f.gear))+' 上限 · 約 '+duration(f.eta):'WARP  /  '+duration(f.eta)
   $('route').querySelector('b').style.width=100*f.progress+'%'
   if(!f.hull)$('wreck').hidden=false
   adjust()

@@ -64,6 +64,7 @@ export function flight(sys,event=()=>{}){
   }
  }
  function brake(){
+  if(!ref)ref=target
   if(mode=='warp')vel=Math.min(vel,C*.03)
   manual()
   stop={start:vel,to:0,age:0,dt:.36}
@@ -223,5 +224,12 @@ export function flight(sys,event=()=>{}){
   if(pos.distanceTo(target.p)>.0001)att.copy(look(minus(target.p,pos)))
  }
  return {pos,att,tick,select,start,set,brake,rotate,repair,aim,
-  get mode(){return mode},get target(){return target},get phase(){return phase},get warp(){return overdrive},get progress(){return routeProgress},get shock(){return shock},get bank(){return bank},get hull(){return hull},get speed(){return vel},get gear(){return mode=='auto'?cap:gear},get ref(){return ref},get time(){return time},get stage(){return stage},get remaining(){return pos.distanceTo(target.p.clone().add(goal))},get eta(){return mode=='warp'?Math.max(0,total+1.85-elapsed):this.remaining/throttle(cap)}}
+  get mode(){return mode},get target(){return target},get phase(){return phase},get warp(){return overdrive},get progress(){return routeProgress},get shock(){return shock},get bank(){return bank},get hull(){return hull},get speed(){return vel},get gear(){return mode=='auto'?cap:gear},get ref(){return ref},get time(){return time},get stage(){return stage},get remaining(){return pos.distanceTo(target.p.clone().add(goal))},get eta(){
+   if(mode=='warp')return Math.max(0,total+1.85-elapsed)
+   const max=throttle(cap),cruise=Math.min(max,Math.max(.01,trip*.52))
+   const slow=cruise/1.8,stop=Math.min(max/60,Math.max(.002,Math.min(goal.length()*.002,1)))
+   const ramp=clamp((elapsed-1.2)/2.4)
+   const delay=Math.max(0,1.2-elapsed)+2.4*(.5-ramp+ramp**3-.5*ramp**4)
+   return delay+Math.max(0,(this.remaining-slow)/cruise)+Math.max(0,Math.log(Math.min(this.remaining,slow)/stop)/1.8)
+  }}
 }
