@@ -12,6 +12,63 @@ float fb(vec2 p) {
  return .52*n2(p)+.26*n2(p=m*p)+.13*n2(p=m*p)+.065*n2(p=m*p)+.0325*n2(m*p);
 }
 `
+const weather=`
+// Local cloud coordinates in units of the layer depth, shared above and
+// below the horizon. Fold the prevailing flow into convective cells.
+uniform float storm,lightning;
+float cloudTop(vec2 q){
+ vec2 fold=vec2(n2(q*.67+tm*.009),n2(q*.54-tm*.007));
+ vec2 p=q+fold*.83;
+ float large=fb(p*1.38)+.25*n2(q*.34);
+ return 4.+18.*smoothstep(.32,1.,large)+2.4*fb(p*10.);
+}
+vec3 discharge(vec2 q,float z){
+ vec2 d=q-vec2(-2.4,.5);
+ float r=dot(d,d)+z*z;
+ return vec3(.55,.76,1.)*lightning*(2.8*exp(-r*1.6)+.52*exp(-r*.16));
+}
+// One local volume for both the skydome and the globe. Its ray interval
+// follows the cloud altitude, so the surface silhouette is not a hard cut.
+vec3 stormDeck(vec3 ray,vec3 background){
+ float h=dot(ray,zenith),mu=dot(sun,zenith);
+ float day=smoothstep(-.24,.42,mu);
+ vec3 east=normalize(cross(zenith,abs(zenith.y)<.96?vec3(0,1,0):vec3(1,0,0)));
+ vec3 north=cross(zenith,east);
+ vec2 bearing=vec2(dot(ray,east),dot(ray,north));
+ vec2 light=vec2(dot(sun,east),dot(sun,north));
+ float s=max(0.,(heightKm-25.)/max(.015,-h));
+ vec3 haze=mix(vec3(.68,.74,.84),vec3(.97,.79,.61),exp(-abs(h)*9.))*(.035+.9*day);
+ vec3 color=mix(haze,background,smoothstep(.015,.41,h)*.84);
+ vec3 energy=vec3(0.);
+ float tau=1.;
+ vec2 drift=vec2(.005*tm,.001*tm)+zenith.xz*70.;
+ // Take larger steps in clear air, slowing down within the soft upper
+ // boundary. Fixed, widely spaced planes cause bands across the horizon.
+ for(int i=0;i<19;i++){
+  if(tau<.025||s>430.)break;
+  float z=heightKm+s*(h+s*.000007);
+  if(z>26.&&h>=0.)break;
+  vec2 q=bearing*s*.023+drift;
+  float top=cloudTop(q);
+  float depth=top-z;
+  float ds=clamp(-depth/(.43+abs(h)),1.9,27.);
+  float density=smoothstep(-2.,3.,depth);
+  if(density>.001){
+   float a=1.-exp(-density*ds*.65);
+   float shade=clamp((cloudTop(q+light*.13+vec2(.07,-.05))-top)*.14+.38,0.,1.);
+   float textureValue=fb(q*21.+top*.03);
+   float lightLevel=.26+.026*top+.44*textureValue-.4*shade-.045*max(depth,0.);
+   vec3 cloud=mix(vec3(.31,.22,.23),vec3(1.03,.95,.8),clamp(lightLevel,0.,1.));
+   cloud*=.045+day;
+   if(lightning>.001)cloud+=discharge(bearing*s*.048,(z-8.)/21.);
+   energy+=mix(cloud,haze,1.-exp(-s*.006))*tau*a;
+   tau*=1.-a;
+  }
+  s+=ds;
+ }
+ return mix(background,color*tau+energy,1.-smoothstep(65.,120.,heightKm));
+}
+`
 export const quadV=`varying vec2 p;void main(){p=position.xy;gl_Position=vec4(p,.99999,1.);}`
 export const skydome=`
 varying vec2 p;
@@ -20,7 +77,7 @@ uniform vec3 sun,zenith,airTint,travel;
 uniform float airLevel,heightKm,cloudBase,cloudDepth,cloudCover,submerged;
 uniform mat3 att;
 uniform sampler2D stars;
-`+noise+`
+`+noise+weather+`
 vec2 sphere(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,acos(clamp(d.y,-1.,1.))*.3183099);}
 void main(){
  vec2 q=p*vec2(aspect,1.);
@@ -42,11 +99,22 @@ void main(){
  c+=vec3(.014,.029,.053)*neb;
  float factor=sqrt(1.-beta*beta)/max(.002,1.-beta*z);
  c*=mix(vec3(1.),mix(vec3(1.25,.55,.33),vec3(.66,1.16,1.85),smoothstep(.45,1.55,factor))*clamp(sqrt(factor),.3,1.7),effect);
+ // The finite solar system, instrument bearings and local atmosphere share
+ // the mesh camera ray. Only the distant star field above uses aberration.
+ dir=att*local;
  float sep=length(dir-sun);
  float scale=max(.003,sunR);
  float h=sep/scale;
- float rays=sin(atan((dir-sun).y,(dir-sun).x)*37.+tm*.13)*.1;
- c+=vec3(1.,.69,.32)*(.12/(h*.36+.15)+.38*exp(-h*.73)+.7*exp(-max(0.,h-1.)*3.)*(1.+rays));
+ c+=vec3(1.,.69,.32)*(.12/(h*.36+.15)+.38*exp(-h*.73)+.7*exp(-max(0.,h-1.)*3.));
+ if(h<3.5&&sunR>.002){
+  vec3 radial=normalize(dir-sun*dot(dir,sun)+vec3(1.e-8));
+  vec2 fan=vec2(radial.x+.43*radial.z,radial.y-.76*radial.z);
+  float plume=fb(fan*17.+.1*tm-.5*h);
+  float fibers=fb(fan*110.+plume*4.-h*1.8+tm*.3);
+  float r0=length(cross(dir,sun))/scale;
+  float corona=exp(-max(0.,r0-1.)*(3.9-2.3*plume))*(1.-smoothstep(2.,3.5,h));
+  c+=vec3(1.,.48,.17)*corona*plume*(.4+1.5*fibers)*smoothstep(.002,.018,sunR);
+ }
  if(effect>.003||warp>.01){
   vec3 side=normalize(cross(travel,abs(travel.y)<.99?vec3(0,1,0):vec3(1,0,0)));
   float a=atan(dot(tangent,cross(side,travel)),dot(tangent,side)+.0000001)*.15915494;
@@ -66,7 +134,9 @@ void main(){
   c+=warp*warp*(deep*pow(mist,2.)*2.+vec3(.53,.79,1.)*.055/(r+.032)+deep*.2*r);
  }
  // A short local ray march across a stratified cloud deck. Distances are km.
- if(airLevel>.0001){
+ if(storm>0.){
+  c=stormDeck(dir,c);
+ }else if(airLevel>.0001){
   float h=dot(zenith,dir),light=smoothstep(-.22,.36,dot(zenith,sun));
   float optical=airLevel*(.24+1./(.055+max(0.,h)));
   vec3 haze=mix(airTint,vec3(.9,.92,1.),.7*exp(-abs(h)*7.))*(.025+.82*light);
@@ -82,7 +152,8 @@ void main(){
     float s=start+(float(i)+.35)*stepKm;
     float z=(heightKm+h*s-cloudBase)/cloudDepth;
     if(abs(z)>1.)continue;
-    vec2 xz=vec2(dot(east,dir),dot(north,dir))*s/cloudDepth+zenith.xz*70.+vec2(.008*tm,.001*tm);
+    vec2 localXZ=vec2(dot(east,dir),dot(north,dir))*s/cloudDepth;
+    vec2 xz=localXZ+zenith.xz*70.+vec2(.008*tm,.001*tm);
     float water=fb(xz*.86+vec2(z*.3,z*.65))+.2*n2(xz*6.+z);
     float a=clamp((water-.39)*2.2,0.,1.)*(1.-smoothstep(.38,1.,abs(z)))*cloudCover;
     scatter+=(1.-opacity)*a*(.72+.18*z+.18*water);
@@ -103,7 +174,7 @@ varying vec3 norm,view,pos;
 void main(){
  tex=uv;
  pos=position;
- norm=normalize(mat3(modelMatrix)*normal);
+ norm=normalize(vec3(vec4(normalMatrix*normal,0.)*viewMatrix));
  vec4 w=modelMatrix*vec4(position,1.);
  view=cameraPosition-w.xyz;
  gl_Position=projectionMatrix*viewMatrix*w;
@@ -119,14 +190,75 @@ uniform vec3 zenith;
 uniform vec3 sun,tint,pole;
 uniform sampler2D day,cloud,night,ring;
 `
-export const surface=header+noise+`
+const circulation=`
+uniform float survey;
+mat2 spin(float a){
+ float x=cos(a),y=sin(a);
+ return mat2(x,y,-y,x);
+}
+// North polar cyclones from Juno's observed 1+8 pattern. Fold the plane
+// into octants to evaluate the nearest neighbour with a single noise field.
+vec3 jupiterPole(vec2 p,vec3 base){
+ float rho=length(p);
+ float theta=atan(p.y,p.x+1.e-8);
+ float index=mod(floor(theta/.78539816+.5),8.);
+ float seed=hash(vec2(index,7.));
+ vec2 site=spin(index*.78539816+.08*(seed-.5))*vec2(.096+.009*seed,0.);
+ vec2 q=rho<.049?p/.038:(p-site)/(.028+.004*seed);
+ if(rho<.049)seed=.36;
+ q+=.15*(vec2(n2(p*93.),n2(p*97.+3.))-.5);
+ float d=length(q);
+ float angle=(3.5+seed*1.4)/(.37+d)+tm*.03/(.6+d)+seed*18.;
+ vec2 swirled=spin(angle)*q;
+ float f=fb(swirled*3.7+n2(swirled*2.)*.62+seed*8.);
+ float eddy=fb(swirled*16.+1.3*f);
+ float grain=fb(p*1067.+eddy*1.8);
+ float cloud=.42*f+.31*eddy+.14*grain+.13*n2(vec2(d*9.+eddy*.55,seed*7.));
+ float veil=smoothstep(.31,.69,cloud+.068*(1.-smoothstep(.26,.92,d)));
+ float eye=smoothstep(.04,.33,d+.12*(f-.5));
+ vec3 bands=mix(vec3(.15,.21,.29),mix(vec3(.79,.85,.86),vec3(.94,.77,.57),seed),veil);
+ bands*=.68+.26*eye+.19*(grain-.3);
+ float mask=1.-smoothstep(.62,1.22,d+.34*(eddy-.5));
+ vec3 field=mix(vec3(.10,.16,.23),vec3(.58,.64,.66),fb(p*122.+fb(p*54.))+.33*(grain-.5));
+ return mix(base,mix(field,bands,mask),1.-smoothstep(.139,.204,rho));
+}
+// Cassini's standing six-lobed jet near 77° N. The bands flow past a
+// stationary wave and a much smaller central vortex.
+vec3 saturnPole(vec2 p,vec3 base){
+ float rho=length(p);
+ float theta=atan(p.y,p.x+1.e-8);
+ float sector=mod(theta+.52359878,1.04719755)-.52359878;
+ float jet=rho*mix(1.,cos(sector),.84*smoothstep(.09,.192,rho));
+ vec2 q=spin(.18/(rho+.04)+.013*tm)*p;
+ float f=fb(q*98.+fb(q*36.)*1.5);
+ float d=jet-.209+.013*(f-.5);
+ float ripple=.47+.18*sin(d*460.+f*7.)+.18*sin(d*139.+f*2.)+.45*(fb(q*410.+f*2.)-.5);
+ vec3 ice=mix(vec3(.15,.32,.37),vec3(.67,.81,.74),.82*f+.32*ripple);
+ vec3 edge=mix(vec3(.49,.39,.24),vec3(.98,.85,.54),.35*ripple+.78*f);
+ vec3 gas=mix(ice,edge,smoothstep(-.006,.009,d));
+ gas+=vec3(.32,.27,.18)*exp(-abs(d+.003)*240.);
+ gas*=.36+.64*smoothstep(.01,.025,rho+.006*(f-.5));
+ return mix(base,gas,1.-smoothstep(.02,.079,d));
+}
+`
+export const surface=header+noise+weather+circulation+`
+uniform sampler2D topography;
+uniform vec3 tile;
 void main(){
  #include <logdepthbuf_fragment>
  vec3 N=normalize(norm),V=normalize(view);
+ if(kind==6.&&storm>0.&&heightKm<65.){
+  gl_FragColor=vec4(stormDeck(-V,vec3(0.)),1.);return;
+ }
  float mu=clamp(dot(N,V),0.,1.),nd=dot(N,sun);
  float edge=1.-mu;
  vec2 uv=tex;
  if(terrain>.5&&near>0.)uv=vec2(.5-atan(pos.z,pos.x)*.15915494,acos(clamp(normalize(pos).y,-1.,1.))*.3183099);
+ if(kind==5.||kind==6.){
+  float latitude=normalize(pos).y;
+  float flow=sin(latitude*42.)+.3*sin(latitude*79.);
+  uv.x+=flow*tm*.000002;
+ }
  vec3 base=texture2D(day,uv).rgb;
  float cloudiness=0.;
  vec3 glow=vec3(0.);
@@ -134,9 +266,18 @@ void main(){
  if(kind==1.){
   vec2 p=tex*vec2(382.,191.);
   float t=fb(p+vec2(tm*.11,0.));
-  t+=near*.6*fb(p*9.+vec2(0.,tm*.15));
-  vec3 photo=vec3(1.7,1.14,.61)*base*1.14+vec3(.42,.19,.041)*t;
+  vec2 plasma=(pos.xy+pos.z*.58)*630.;
+  float filaments=fb(plasma+vec2(t,.13*tm));
+  float granules=fb(plasma*4.1+filaments*2.+vec2(0.,tm*.15));
+  float cells=mix(t,.62*filaments+.38*granules,near);
+  vec3 photo=vec3(1.52,.97,.46)*base*(.77+.49*cells)+vec3(.73,.34,.075)*cells;
   gl_FragColor=vec4(photo*(.65+.5*pow(mu,.54))+vec3(1.,.35,.02)*pow(edge,6.),1.);return;
+ }
+ if(kind==5.||kind==6.){
+  vec3 polar=normalize(pos);
+  if(polar.y>.93){
+   base=kind==6.?jupiterPole(polar.xz,base):saturnPole(polar.xz,base);
+  }
  }
  if(kind==2.){
   vec2 c=uv+vec2(mod(tm*.000003,1.),0.);
@@ -191,12 +332,18 @@ void main(){
   float k=(length(N+sun*h)-1.149)/1.26;
   if(h>0.&&k>0.&&k<1.)lit*=1.-.78*texture2D(ring,vec2(k,.5)).a;
  }
+ // A labelled contrast-enhanced survey view keeps the night hemisphere
+ // legible. Oblique virtual illumination reveals the slopes of the DEM.
+ if(survey>0.){
+  float enhanced=terrain>.5?.84:.79;
+  lit=mix(lit,max(lit,enhanced),survey);
+ }
  vec3 col=base*(vec3(.021,.03,.052)+1.13*lit*shade)+glow;
  if(air>0.){
   float haze=pow(edge,2.45)*.58+.052+.21*pow(edge,10.);
   float sunlit=smoothstep(-.38,.37,nd);
   col+=tint*air*(haze*(.052+.96*sunlit)+.042*dayAmount);
-  col+=vec3(1.,.45,.21)*air*pow(max(0.,1.-abs(nd)),18.)*(.09+.37*edge)*smoothstep(.06,.8,mu);
+  col+=vec3(1.,.45,.21)*air*pow(max(0.,1.-abs(nd)),18.)*(.09+.37*edge)*smoothstep(.06,.8,mu)*(1.-survey);
   col+=air*(.5*tint+.5)*pow(edge,15.)*(.06+.65*sunlit);
  }
  if(near>.0&&air>.2){
@@ -220,8 +367,8 @@ void main(){
     float z=(heightKm-cloudBase-down*dist)/cloudDepth;
     vec2 q=ray*dist+drift;
     vec2 p=q*2.8+vec2(z*.32,z*.11);
-    float field=fb(p)+.12*n2(q*25.+z);
-    float density=smoothstep(.48,.78,field-.32*z*z)*cloudCover;
+    float field=fb(p)+.12*n2(q*25.+z)-.32*z*z;
+    float density=smoothstep(.48,.78,field)*cloudCover;
     float alpha=1.-exp(-density*min(1.35,stepKm/cloudDepth)*5.);
     float shadow=n2((p+toward*.27)*1.6);
     float scatter=(.35+.34*z+.44*(1.-shadow))*(.77+.25*field);
@@ -233,6 +380,17 @@ void main(){
   }
   float path=near*air*(1.-exp(-length(view)*(kind==2.?.013:.004)));
   col=mix(col,tint*(.08+.8*dayAmount),path*.84);
+ }
+ if(kind==6.&&storm>0.)col=stormDeck(-V,col);
+ if(tile.z>0.){
+  vec2 st=vec2(uv.x*360.+180.-tile.x,uv.y*180.-90.+tile.y)/vec2(20.,16.);
+  vec2 margin=min(st,1.-st);
+  float alpha=smoothstep(0.,.135,min(margin.x,margin.y));
+  vec3 hill=texture2D(topography,clamp(st,.001,.999)).rgb;
+  vec3 ochre=mix(vec3(.45,.23,.14),vec3(.94,.59,.36),smoothstep(-.08,.10,hill.r-hill.b));
+  vec3 rock=mix(ochre,base,.28)*(.23+1.48*hill.g);
+  rock*=.91+.17*fb(st*610.);
+  col=mix(col,rock*max(lit,.04),alpha*(.76+.24*survey));
  }
  gl_FragColor=vec4(col,1.);
 }`

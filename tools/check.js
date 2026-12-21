@@ -19,6 +19,7 @@ sys.update(Date.UTC(2026,11,21))
 let f=flight(sys,undefined,Date.UTC(2026,11,21)),b=sys.lookup
 b.Earth.dem=new Int8Array(gunzipSync(get('earth-dem.bin')))
 b.Moon.dem=new Int8Array(get('lola.bin'))
+b.Mars.dem=new Int16Array(new Uint8Array(gunzipSync(get('mola.bin'))).buffer)
 assert.ok(Math.abs(LY/C-31557600)<1e-6)
 assert.ok(Math.abs(LY/throttle(1)/31557600-2158505.6976)<1)
 assert.equal(throttle(9),C)

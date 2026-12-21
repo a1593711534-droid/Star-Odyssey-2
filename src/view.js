@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {displays} from './bridge.js'
 import {terrainSurface} from './terrain.js'
-import {axes,halfDepth} from './environment.js'
+import {axes,halfDepth,surveyFor} from './environment.js'
 import {instruments,surfaceFinish} from './instruments.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {V,up,minus,deg,C,AU,clamp} from './system.js'
@@ -125,6 +125,7 @@ export async function createView(canvas,sys,f){
  let geom=Object.fromEntries(kit.children.map(o=>[o.name,o.geometry]))
  let sU=uniforms({travel:V(),tm:0,aspect:1,focus:.5,att:new T.Matrix3(),stars,effect:0,warp:0,sun:V(),sunR:0,zenith:V(),airTint:V(),heightKm:0,airLevel:0,cloudBase:0,cloudDepth:1,cloudCover:0,submerged:0})
  let back=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:sU,vertexShader:quadV,fragmentShader:skydome,depthWrite:false,depthTest:false}))
+ sU.storm={value:0};sU.lightning={value:0}
  back.frustumCulled=false;back.renderOrder=-10;sky.add(back)
  let pinpoints=skyStars(sky)
  let flare=spriteMap(),lod=new Map(),markers=new Map()
@@ -178,9 +179,10 @@ export async function createView(canvas,sys,f){
  let dust=cockpitDust(bay,new T.IcosahedronGeometry(1,0))
  function bodyView(b){
   let g=new T.Group(),[strength,tint]=air[b.id]||[0,b.color]
-  let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:!b.map?3:(strength<.3?4:0)
+  let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:b.id=='Jupiter'?6:!b.map?3:(strength<.3?4:0)
   let u=uniforms({near:0,moon:b.id==='Moon'?1:0,terrain:b.dem?1:0,tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
-  for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover'])u[name]=sU[name]
+  u.survey={value:0};u.topography={value:earth};u.tile={value:V()}
+  for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover','storm','lightning'])u[name]=sU[name]
   let geo=geom.Globe
   if(!b.map&&!b.shape&&b.r<230)geo=geom['Rock'+(b.group=='comet'?5:Math.abs([...b.id].reduce((n,x)=>n+x.charCodeAt(0),0))%5)]
   let body=new T.Mesh(geo,new T.ShaderMaterial({uniforms:u,vertexShader:surfaceV,fragmentShader:surface}))
@@ -215,6 +217,22 @@ export async function createView(canvas,sys,f){
    this.seen=tm
    g.position.copy(rel);g.scale.setScalar(b.r)
    u.tm.value=tm;u.near.value=f.environment?.b===b?clamp((1.16-rel.length()/b.r)/.13):0
+   const site=b===f.target&&surveyFor(b,f.observation)
+   u.survey.value=site?clamp(2-(rel.length()-b.r)/site.h):0
+   if(b.id==='Mars'&&b.dem&&rel.length()<b.r+1250){
+    const n=rel.clone().negate().normalize().applyQuaternion(b.rotation.clone().invert())
+    const lon=(360-Math.atan2(n.z,n.x)/deg)%360,lat=Math.asin(n.y)/deg
+    const tile=lon<263&&lon>189&&lat>1?'olympus':lon>270&&lon<340&&lat<1?'valles':null
+    if(tile&&tile!==this.relief){
+     this.relief=tile
+     u.tile.value.z=0
+     load(tile).then(t=>{
+      if(this.relief!==tile)return
+      u.topography.value=t
+      u.tile.value.set(tile==='olympus'?216:291,tile==='olympus'?26:-5,1)
+     }).catch(()=>{u.tile.value.z=0})
+    }
+   }
    u.sun.value.copy(b.p).negate().normalize()
    u.shade.value=1
    if(b.sat){
@@ -255,9 +273,12 @@ export async function createView(canvas,sys,f){
   sU.focus.value=Math.tan(camera.fov*deg*.5)
   sU.att.value.setFromMatrix4(camera.matrixWorld)
   sU.travel.value.copy(f.direction).transformDirection(camera.matrixWorldInverse)
-  sU.sun.value.copy(f.pos).negate().normalize()
-  sU.sunR.value=695700/f.pos.length()
+  sU.sun.value.copy(sys.lookup.Sun.p).sub(f.pos).sub(camera.position)
+  sU.sunR.value=sys.lookup.Sun.r/sU.sun.value.length()
+  sU.sun.value.normalize()
   const env=f.environment
+  sU.storm.value=env?.storm||0
+  sU.lightning.value=env?.lightning||0
   sU.airLevel.value=0
   if(env&&(env.rho||env.solar)){
    const b=env.b,h=env.h
@@ -266,7 +287,7 @@ export async function createView(canvas,sys,f){
    sU.heightKm.value=h
    sU.airLevel.value=env.solar?clamp(1-h/2600)*.14:clamp(env.rho*1.64)
    sU.submerged.value=env.depth?clamp(-h/12):0
-   const layer=({Earth:[4.6,3.7,.89],Mars:[7,7,.14],Venus:[57,12,.96],Titan:[22,16,.66],Sun:[0,250,0]})[b.id]||[14,23,.92]
+   const layer=({Earth:[4.6,3.7,.89],Mars:[7,7,.14],Venus:[57,12,.96],Titan:[22,16,.66],Sun:[0,250,0],Jupiter:[6,19,.99],Saturn:[14,28,.94]})[b.id]||[14,23,.92]
    sU.cloudBase.value=layer[0];sU.cloudDepth.value=layer[1];sU.cloudCover.value=layer[2]
   }
   sU.tm.value=tm;sU.aspect.value=camera.aspect
@@ -279,6 +300,7 @@ export async function createView(canvas,sys,f){
    for(let [b,v] of lod){
     if(tm-v.seen<12||f.target===b){
      if(b.map){keep.add(b.map);keep.add(b.map+'-sm')}
+     if(v.relief)keep.add(v.relief)
      if(b.id=='Earth')keep.add('earth_clouds')
      continue
     }

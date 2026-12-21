@@ -1,5 +1,5 @@
 import {gears,throttle} from './flight.js'
-import {targetHeight,altitude,fluid} from './environment.js'
+import {targetHeight,altitude,fluid,surveys} from './environment.js'
 import {speed} from './system.js'
 import {AU,C,LY,V,fmt,range,duration,ecl,kepler,groups,deg,clamp} from './system.js'
 const $=s=>document.getElementById(s)
@@ -22,8 +22,11 @@ function desc(b){
  if(!b.map)return '表面未採用實測圖，形狀與紋理為示意。'
  if(b.id==='Earth')return b.dem?'Blue Marble 地形 · 取樣 0.125°，高程範圍 0 至 6.4 km。':'地球測高未載入，使用平均半徑。'
  if(b.id==='Moon')return b.dem?'LOLA 測高網格 · 水平取樣 0.125°，高程量化 100 m。':'月面測高未載入，使用平均半徑。'
+ if(b.id==='Mars')return b.dem?'MOLA 雷射測高 · 取樣 0.125°，含插值。觀測位置可選火山與峽谷。':'火星測高未載入，使用平均半徑。'
+ if(b.id==='Jupiter')return '朱諾號觀測重建 · 北極中央與環繞的八個氣旋。雲流和閃電為模擬。'
+ if(b.id==='Saturn')return '卡西尼號觀測重建 · 北緯約 77° 的六角形噴射氣流。雲流為模擬。'
  if(b.id=='Sun')return '光球層與日冕的視覺模擬。'
- if(['Jupiter','Saturn','Venus','Uranus','Neptune','Titan'].includes(b.id))return '顯示雲層或大氣外觀。'
+ if(['Venus','Uranus','Neptune','Titan'].includes(b.id))return '顯示雲層或大氣外觀。'
  return '表面採合成影像，包含補繪區域。'
 }
 export function atlas(sys,f,visits,fly,notify){
@@ -47,13 +50,24 @@ export function atlas(sys,f,visits,fly,notify){
   $('approach').textContent=sel.region?'區域航點':(sel.id==='Sun'?'光球上方 ':fluid(sel)?'雲頂上方 ':'高度 ')+range(targetHeight(sel,h))
  }
  $('height').onchange=plan;$('alt').oninput=plan
+ function positions(choice){
+  const menu=$('height')
+  while(menu.options.length>3)menu.remove(3)
+  if(sel.id!=='Mars'||sel.dem){
+   for(const [key,site] of Object.entries(surveys[sel.id]||{}))menu.add(new Option(site.name,key))
+  }
+  menu.value=choice
+  if(menu.selectedIndex<0)menu.value='wide'
+ }
  function open(){
-  $('height').value=typeof f.observation==='number'?'fixed':f.observation
+  sel=f.target
+  positions(typeof f.observation==='number'?'fixed':f.observation)
+  if(typeof f.observation==='number')$('alt').value=f.observation
   $('limit').replaceChildren()
   for(let n of [...new Set([...gears.keys(),f.gear])].sort((a,b)=>a-b)){
    $('limit').add(new Option(n?speed(throttle(n)):'0 · 待命',String(n),false,n===f.gear))
   }
-  opened=true;sel=f.target
+  opened=true
   filter=sel.region?'zone':sel.kind=='矮行星'?'dwarf':sel.planet||sel.id=='Moon'?'home':sel.sat?'moon':'minor'
   search=$('query').value='';page=0
   $('atlas').hidden=false;refresh()
@@ -157,6 +171,7 @@ export function atlas(sys,f,visits,fly,notify){
  }
  function highlight(){
   for(let btn of $('objects').querySelectorAll('button'))btn.classList.toggle('selected',btn.dataset.id==sel.id)
+  positions($('height').value)
   plan()
   const b=sel,dist=Math.max(0,altitude(b,f.pos))
   let name=b.name+(b.english==b.name?'':'  '+b.english)

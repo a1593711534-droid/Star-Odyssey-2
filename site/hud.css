@@ -13,15 +13,12 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.55;strok
 i{display:inline-flex;font-style:normal;align-items:center}
 small{font-weight:400}b,strong{font-weight:500}
 [hidden]{display:none!important}
-#space,.vignette,#hud,.overlay,#impact,#flash,#loading{position:fixed;inset:0;width:100%;height:100%}
+#space,.vignette,#hud,.overlay,#impact,#loading{position:fixed;inset:0;width:100%;height:100%}
 #space{touch-action:none;cursor:grab;display:block}
 #space:active{cursor:grabbing}
 .vignette{background:linear-gradient(0deg,#020610bc,transparent 24%,transparent 84%,#0207137a),radial-gradient(ellipse,#0000 46%,#00030b45);pointer-events:none}
-#hud,#flash,#impact{pointer-events:none}
+#hud,#impact{pointer-events:none}
 #impact{box-shadow:inset 0 0 180px #ff3b0a;opacity:0}
-#flash{background:#d4edff;opacity:0}
-#flash.jump{animation:exit .65s ease-out}
-@keyframes exit{0%{opacity:.65}100%{opacity:0}}
 #hud button,#hud input,#gears{pointer-events:auto}
 header,footer{position:absolute;left:max(var(--side),env(safe-area-inset-left));right:max(var(--side),env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between}
 header{top:max(calc(var(--edge)*.76),env(safe-area-inset-top))}

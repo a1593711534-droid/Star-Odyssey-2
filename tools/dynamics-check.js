@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {flight,gearFor,look} from '../src/flight.js'
 import {keyboard} from '../src/controls.js'
-import {G0,gravity,profile,authority} from '../src/drive.js'
+import {G0,gravity,profile,approachProfile,authority} from '../src/drive.js'
 import {altitude,radius,targetHeight,ringZone,ringMotion,halfDepth} from '../src/environment.js'
 import {system,V,up,deg,C} from '../src/system.js'
 
@@ -107,6 +107,19 @@ for(const [km,cap] of [[.1,.1],[50,.5],[385000,C],[1e8,C],[1e9,5*C]]){
  }
  near(t,eta,.02501);near(left,0,.000001);near(v,0,.00001)
  assert.ok(peak>0)
+}
+// A high-speed approach must slow before the final video frame, even on
+// short legs which never reach cruise. Low-speed manoeuvres stay at 1 g.
+for(const [km,cap] of [[.1,.1],[50,10],[385000,C],[1e8,C],[1e9,5*C]]){
+ const a=authority(cap)
+ let v=0,left=km
+ for(let i=0;i<50000&&left>.0006;i++){
+  const p=approachProfile(left,v,cap,a,.025)
+  assert.ok(Math.abs(p.v-v)<=a*.025+1e-7)
+  assert.ok(p.ds>=0&&p.v<=cap+1e-7)
+  left-=p.ds;v=p.v
+ }
+ assert.ok(Math.abs(left)<=.0006&&v<.2,'bounded terminal burn')
 }
 // The bow reaches the sampled ring before the centre crosses the plane.
 const saturn={...b.Saturn,axis:up.clone(),p:V(),velocity:b.Earth.velocity.clone()}

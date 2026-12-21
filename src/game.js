@@ -1,5 +1,5 @@
 import {system,fmt,C,AU,clamp,speed,range,duration} from './system.js'
-import {altitude,fluid} from './environment.js'
+import {altitude,fluid,surveyFor} from './environment.js'
 import {flight,throttle,gears,gearFor} from './flight.js'
 import {createView} from './view.js'
 import {atlas} from './atlas.js'
@@ -35,17 +35,19 @@ async function init(){
   return r[mode]()
  }
  const sys=system(...await Promise.all([get('catalog.json'),get('orbits.json'),get('orbits.bin','arrayBuffer')]))
- await Promise.all([['Earth','earth-dem.bin'],['Moon','lola.bin']].map(async ([id,path])=>{
+ await Promise.all([['Earth','earth-dem.bin',Int8Array],['Moon','lola.bin',Int8Array],['Mars','mola.bin',Int16Array]].map(async ([id,path,Grid])=>{
   try{
    let data=await get(path,'arrayBuffer')
-   if(new Uint8Array(data)[0]===31&&data.byteLength!==2880*1440){
+   const bytes=2880*1440*Grid.BYTES_PER_ELEMENT
+   if(new Uint8Array(data)[0]===31&&data.byteLength!==bytes){
     data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
    }
-   if(data.byteLength===2880*1440)sys.lookup[id].dem=new Int8Array(data)
+   if(data.byteLength!==bytes)throw Error(path)
+   sys.lookup[id].dem=new Grid(data)
   }catch{console.warn(id+' terrain unavailable')}
  }))
  sys.update(Date.now())
- let visits=new Set(),mute=false,activated=false,lastWarp=false,timer
+ let visits=new Set(),mute=false,activated=false,timer
  try{visits=new Set(JSON.parse(localStorage.getItem('odyssey-surveys')||'[]'));mute=localStorage.getItem('odyssey-muted')=='yes'}catch{}
  function notify(msg){
   let el=$('message');el.textContent=msg;el.style.opacity=1
@@ -62,10 +64,6 @@ async function init(){
   if(name=='arrive'){
    record(b)
    notify('已抵達 '+b.name+(b.region?'':' · '+range(altitude(b,f.pos)))+'   ·   探索紀錄 '+visits.size)
-   if(lastWarp){
-    $('flash').classList.remove('jump');void $('flash').offsetWidth;$('flash').classList.add('jump')
-   }
-   lastWarp=false
   }
   if(name==='manual')notify('已解除自駕 · 維持航速')
   if(name==='blocked')notify('航路受阻 · '+b.name+' · 已煞車，請改選航點')
@@ -74,8 +72,8 @@ async function init(){
   if(name=='hit')notify('碰撞警告  ·  '+f.damage+'  ·  '+b.name+'  ·  船體 '+f.hull+'%')
   if(name==='inertial')notify('慣性飛行 · 鬆手滑行，按住方向推進')
   if(name==='assist')notify('輔助駕駛 · 已接手配平')
-  if(name=='brake'){notify(f.speed?'反推煞車中':'推進中止');lastWarp=false}
-  if(name=='warp'||name=='auto'){lastWarp=name=='warp';$('message').style.opacity=0}
+  if(name=='brake')notify(f.speed?'反推煞車中':'推進中止')
+  if(name=='warp'||name=='auto')$('message').style.opacity=0
   if(name=='repair'){notify('船體已修復');$('wreck').hidden=true}
  }
  const f=flight(sys,event)
@@ -224,7 +222,10 @@ async function init(){
   let notes=[]
   if(b.region)notes.push(b.id=='oort'?'假想區域':'示意航點')
   else if(!b.map)notes.push('表面示意')
-  if((b.id==='Moon'||b.id==='Earth')&&!b.dem)notes.push('測高未載入')
+  const site=surveyFor(b,f.observation)
+  if(site)notes.push(site.name+(dist<site.h*2?' · 觀測增亮':''))
+  if(['Moon','Earth','Mars'].includes(b.id)&&!b.dem)notes.push('測高未載入')
+  if(b.id==='Mars'&&b.dem&&dist<650)notes.push('MOLA 測高')
   if(f.environment&&f.environment.b===b&&dist<500)notes.push(f.environment.kind+' · 模擬')
   if(f.ring)notes.push('環帶取樣 · 距環面 '+range(Math.abs(f.ring.height)))
   if(b.estimate)notes.push('半徑估算')
@@ -277,6 +278,7 @@ async function init(){
    let zone=r<.15?'日冕附近':r<2?'內太陽系':r<3.4?'主帶日距':r<30?'外太陽系':r<50?'古柏帶日距':r<90?'散射盤日距':r<122?'日鞘':r<2000?'星際介質':'假想奧爾特雲'
    let e=f.environment
    let conditions=e?'<br>'+e.b.name+' · '+e.kind+(e.rho?'<br>氣壓 '+e.pressure.toPrecision(3)+' kPa<br>密度 '+e.rho.toPrecision(3)+' kg/m³<br>風速 '+fmt(e.wind,1)+' m/s':'')+'<br>熱防護 '+fmt(f.shield*100)+'%':''
+   if(e?.storm)conditions+='<br>雷暴活動 '+fmt(e.storm*100)+'%'+(e.lightning>.1?' · 雲內放電':'')
    if(f.ring)conditions+='<br>距環面 '+range(Math.abs(f.ring.height))+' · 相對密度 '+fmt(f.ring.density*100)+'%<br>相對環冰 '+speed(f.ring.relative.length())
    $('sensor').innerHTML='<b>環境感測 · 模型估算</b><br>橙線 太陽風　藍線 磁場<br>'+zone+'  /  '+fmt(r,3)+' AU<br>日照 '+(1361/r**2).toPrecision(3)+' W/m²<br>太陽風質子 '+(r<90?(5/r**2).toPrecision(3)+' cm⁻³':'—')+'<br>行星偶極場 '+mag+'<br>塵埃與氣體 · '+(r>122?'星際':'行星際')+'<br>'+new Date(f.time).toISOString().slice(0,19).replace('T',' ')+' UTC'+conditions
   }

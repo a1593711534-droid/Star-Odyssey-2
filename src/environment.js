@@ -1,4 +1,20 @@
-import {clamp,minus,V} from './system.js'
+import {clamp,minus,V,deg} from './system.js'
+
+// Body-fixed planetocentric coordinates, east-positive. The polar surveys
+// frame the whole circulation system, not a point inside the upper clouds.
+export const surveys={
+ Mars:{
+  olympus:{name:'奧林帕斯山',lat:18.4,lon:226,h:535},
+  valles:{name:'水手號峽谷',lat:-13.74,lon:300.8,h:305}
+ },
+ Jupiter:{north:{name:'北極氣旋群',lat:90,lon:0,h:25000}},
+ Saturn:{north:{name:'北極六角風暴',lat:90,lon:0,h:41000}}
+}
+export const surveyFor=(b,setting)=>surveys[b.id]?.[setting]
+export function surfaceNormal({lat,lon}){
+ const a=lat*deg,l=lon*deg
+ return V(Math.cos(a)*Math.cos(l),Math.sin(a),-Math.cos(a)*Math.sin(l))
+}
 
 // Geometry in kilometres. The gas giants use the same oblate reference as the renderer.
 const equator={Jupiter:71492,Saturn:60268,Uranus:25559,Neptune:24764}
@@ -30,6 +46,8 @@ export function altitude(b,pos){
 }
 export function targetHeight(b,setting){
  if(b.region)return 0
+ const site=surveyFor(b,setting)
+ if(site)return site.h
  // Margin for irregular shapes whose actual radius is uncertain.
  const safe=!b.shape&&!b.map&&b.r<230?.72*b.r+.22:.25
  const close={Sun:1800,Earth:7,Moon:12,Mars:18,Venus:60,Titan:40,Jupiter:30,Saturn:60,Uranus:50,Neptune:50}
@@ -70,17 +88,25 @@ export function ringMotion(zone,ref,course,speed){
 }
 export function sample(b,p,velocity,seconds){
  const h=altitude(b,p),n=minus(p,b.p).normalize(),profile=profiles[b.id],solar=b.id==='Sun'
- let wind=0,rho=0,pressure=0,buffet=0,load=0
+ let wind=0,rho=0,pressure=0,buffet=0,load=0,storm=0,lightning=0
  const flow=V().crossVectors(b.axis,n)
  const lat=b.axis.dot(n),cell=.5+.5*Math.sin(lat*76+seconds*.19+5*n.x)*Math.cos(n.z*97-seconds*.1)
  if(profile){
   const [p0,rho0,H,w]=profile,reference=b.dem?p.distanceTo(b.p)-b.r:h,ratio=Math.exp(clamp(-reference/H,-35,5))
   pressure=p0*ratio;rho=rho0*ratio
   wind=w*(.45+cell)*Math.min(1,ratio*12)
+  if(b.id==='Jupiter'){
+   // A local storm cell and intermittent intracloud illumination. The
+   // distribution is illustrative, with more activity towards high latitudes.
+   storm=clamp((120-h)/80)*(.28+.35*cell+.37*lat*lat)
+   const phase=seconds%7.7
+   lightning=storm*Math.exp(-(((phase-2.1)/.19)**2))
+   wind*=1+.3*storm
+  }
   const relative=velocity.clone().addScaledVector(flow,-wind*.001).length()
   buffet=clamp(rho*4)*cell*clamp(relative*.8)*clamp(w/90)
   load=clamp(Math.sqrt(rho)*relative**3/65)
  }else if(solar)load=clamp((b.r/(b.r+Math.max(0,h)))**2)
- let kind=solar?'光球電漿':fluid(b)?'雲頂壓力層':profile?'大氣':b.dem?'LOLA 月面':'無顯著大氣'
- return {b,h,kind,rho,pressure,wind,flow,buffet,load,solar,depth:fluid(b)&&h<0}
+ let kind=solar?'光球電漿':storm?'雷暴雲帶':fluid(b)?'雲頂壓力層':profile?'大氣':b.dem?'LOLA 月面':'無顯著大氣'
+ return {b,h,kind,rho,pressure,wind,flow,buffet,load,storm,lightning,solar,depth:fluid(b)&&h<0}
 }

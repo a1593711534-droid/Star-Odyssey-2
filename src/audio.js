@@ -1,6 +1,6 @@
 import {clamp} from './system.js'
 export function soundtrack(){
- let stress,wind,ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false
+ let stress,wind,ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false,lastDischarge=-10
  function source(f,type,level,to){
   let osc=ctx.createOscillator(),vol=ctx.createGain()
   osc.type=type;osc.frequency.value=f;vol.gain.value=level
@@ -95,7 +95,12 @@ export function soundtrack(){
  function update(f){
   if(!active)return
   let t=ctx.currentTime,power=clamp(Math.log10(f.speed+1)/6)
-  let env=f.environment,windLevel=env?.buffet||0
+  let env=f.environment,windLevel=(env?.buffet||0)+.18*(env?.storm||0)
+  if(env?.lightning>.13&&t-lastDischarge>2){
+   lastDischarge=t
+   wash(205,.72,2.3,.24,50)
+   tone(78,t+.18,2.7,.12,.09,'sine',29)
+  }
   wind.frequency.setTargetAtTime(240+windLevel*1600,t,.24)
   stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield,t,.18)
   let strain=f.mode==='manual'?clamp(f.effort.length()):clamp(Math.log10(1+Math.abs(f.thrust))/5)

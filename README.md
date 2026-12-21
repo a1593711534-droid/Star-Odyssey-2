@@ -12,6 +12,23 @@
 
 **自駕上限為零時，飛船會待命。** 點左下角速度可以直接選檔或輸入 km/h、km/s、c。按 **P** 解除自駕會保留當下航速，按空白鍵才會緊急煞車。星際穿梭使用獨立的曲率推進。
 
+## 四個指定觀測點
+
+按 **M** 選天體，在「觀測位置」選下列地點，再選「星際穿梭」或有速度上限的自動駕駛。進場時會繞到指定地點上方。畫面標示「觀測增亮」時會補光，方便查看夜側地形和極區。
+
+| 天體 | 觀測位置 | 停留高度 | 畫面依據 |
+| --- | --- | ---: | --- |
+| 火星 | 奧林帕斯山 | 535 km | MOLA 地形與山頂破火山口，[USGS 座標](https://planetarynames.wr.usgs.gov/Feature/4453) |
+| 火星 | 水手號峽谷 | 305 km | MOLA 地形與峽谷坡面，[USGS 座標](https://planetarynames.wr.usgs.gov/Feature/6288) |
+| 木星 | 北極氣旋群 | 25,000 km | 依[朱諾號觀測](https://science.nasa.gov/resource/a-new-view-on-jupiters-north-pole/)重建中央氣旋和外圈八個氣旋 |
+| 土星 | 北極六角風暴 | 41,000 km | 依[卡西尼號觀測](https://science.nasa.gov/resource/vortex-and-rings/)重建北緯約 77° 的六角噴射氣流與極渦 |
+
+選木星「近飛」可在雲頂上方 30 km 觀察雲海和雲內放電，按 **R** 查看模擬雷暴活動。現象參考[朱諾號拍攝的閃電](https://science.nasa.gov/photojournal/nasas-juno-mission-captures-lightning-on-jupiter/)和[對流雲頂](https://science.nasa.gov/photojournal/jupiters-pop-up-clouds/)。雲層用光線步進取樣，風暴形狀、顏色、流速、活動百分比、閃電時序和艙內聲響均為遊戲模擬，不代表即時天氣。兩個北極觀測點使用示意色彩。
+
+一般遠觀、近飛和指定高度優先從來向一側抵達，可能遇上夜面。高速自駕在末段逐步收小減速力，抵達前以有限角速度調整觀測姿態。按 **P** 可取消自駕。穿梭退出時不再用全畫面白光遮蓋轉向。
+
+高速視覺只對遙遠的背景星空做簡化光行差與色移。太陽球體、光暈、行星和導航框共用幾何視線，避免單一光源分離。這項取捨保留瞄準方向，未計算整個場景的相對論影像或光行時延遲。
+
 ## 先試一趟慣性飛行
 
 在地球上空按 **B**，或點右下「輔助駕駛」切換至「慣性飛行」。按住 **W** 三秒後放開，再按住 **D** 轉動艦首。白色準星跟著艦首，綠色圓圈標出實際航向，移出視野則顯示綠色箭頭。右下角顯示兩者的夾角。轉過 90° 後，艦體會相對艦首倒飛。
@@ -68,7 +85,9 @@
 - 探索艦按數十人規模設計。Blender 匯出艦體長 300 m、寬 140.40 m、高 74.74 m。艦橋網格的外包尺寸為 24 × 8.62 × 22.08 m（寬、高、深，含外部結構）。兩套模型都用公尺製作，進入飛行場景時換算為公里，與天體共用攝影機、光學變焦和深度緩衝。外觀視角縮小可將攝影機拉遠。
 - [NASA CGI Moon Kit / LRO LOLA](https://science.nasa.gov/svs/cgi-moon-kit/) 的 `ldem_16_uint.tif` 以 1737.4 km 為基準，[轉檔程式](tools/lunar.py) 將相鄰 2 × 2 測點平均，轉成 `lola.bin`。
 - [NASA Earth Observatory Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/) 的 `gebco_08_rev_elev_5400x2700.tif` 以 0–6400 m 表示陸地高程。[轉檔程式](tools/earth.py) 重採樣後以 gzip 儲存為 `earth-dem.bin`。海平面下方與超過原圖上限的地形沒有還原。
-- 兩個高程網格皆為 2880 × 1440，每格 0.125°，高程單位 100 m。低空網格、導航高度和碰撞使用相同來源。渲染三角形和雙線性取樣仍會有差異，細粒表面為程序細節。其餘天體尚未套用實測高程。氣體與電漿模型參考 [NASA 地球大氣](https://science.nasa.gov/earth/earth-atmosphere/earths-atmosphere-a-multi-layered-cake/)、[氣體巨行星](https://science.nasa.gov/resource/gas-giant-interiors-2003/) 和 [太陽](https://science.nasa.gov/sun/facts/)。
+- 火星採 [NASA PDS MGS MOLA MEGDR](https://pds-geosciences.wustl.edu/missions/mgs/megdr.html) 的全球半徑資料，含無測點區的插值。用 `node tools/mars.js megr90n000eb.img` 讀取每度 16 格的大端序有號資料和 3,396,000 m 偏移量，將經度起點移至 180°，平均 2 × 2 格後以相對 3,389.5 km 平均半徑的徑向差儲存為 `mola.bin`。這個量包含扁率影響，與相對火星等位面的地形高度不同。
+- 火星兩處區域的陰影和配色取自同一資料集的每度 128 格半徑圖。只在接近時載入。以 `node tools/mars-detail.js <資料夾>` 從 `megr44n180hb.img` 和 `megr00n270hb.img` 重新轉出，僅此離線轉檔需安裝 sharp 0.34.5。局部坡度著色經過對比增強，不會提高碰撞網格解析度。
+- 三個全球網格皆為 2880 × 1440，每格 0.125°，高程單位 100 m。低空網格、導航高度和碰撞使用相同來源。渲染三角形和雙線性取樣仍會有差異，細粒表面為程序細節。其餘天體尚未套用實測高程。氣體與電漿模型參考 [NASA 地球大氣](https://science.nasa.gov/earth/earth-atmosphere/earths-atmosphere-a-multi-layered-cake/)、[氣體巨行星](https://science.nasa.gov/resource/gas-giant-interiors-2003/) 和 [太陽](https://science.nasa.gov/sun/facts/)。
 - [回歸測試與已知限制](TESTING.md) 記錄本次驗證範圍。
 
 ## 模型、影像與工具

@@ -58,3 +58,25 @@ export function profile(distance,speed,cap,a,dt=0){
  segment(peak/a,-a)
  return {ds,v:used<dt?0:Math.max(0,v),eta,braking:speed>peak||dt>up+cruise}
 }
+
+// Round off the final field-drive burn. A constant deceleration would still
+// cross several km in the last video frame at 5 c. Join it to d=k*t^4,
+// matching position, speed and acceleration at t=T. Low-speed flight keeps
+// the exact 1 g profile. Replan on every tick for moving targets and detours.
+export function approachProfile(d,speed,cap,a,dt=0){
+ if(a<=G0||cap<=1)return profile(d,speed,cap,a,dt)
+ const T=Math.min(4.2,3*cap/a),D=a*T*T/12
+ if(d>D){
+  const plan=profile(d-D/3,speed,cap,a,dt)
+  plan.eta+=T*2/3
+  return plan
+ }
+ const t=T*Math.pow(d/D,.25)
+ const run=Math.max(0,t-dt),v=4*D/T*(run/T)**3
+ const next=clamp(v,Math.max(0,speed-a*dt),Math.min(cap,speed+a*dt))
+ // Once the curve is reachable, integrate its distance exactly. Keeping a
+ // trapezoid here makes a per-tick error accumulate into a late full stop.
+ const onCurve=next===v&&Math.abs(speed-4*D/T*(t/T)**3)<=a*dt*.5
+ const ds=onCurve?d-D*(run/T)**4:(speed+next)*dt/2
+ return {ds,v:next,eta:t,braking:next<=speed}
+}

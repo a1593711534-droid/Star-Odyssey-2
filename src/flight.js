@@ -1,7 +1,7 @@
-import {authority,gravity,correct,profile,G0} from './drive.js'
+import {authority,gravity,correct,approachProfile,G0} from './drive.js'
 import {Quaternion,Matrix4} from 'three'
 import {V,C,up,clamp,smooth,minus} from './system.js'
-import {axes,radius,fluid,sample,targetHeight,ringZone,halfDepth,ringMotion} from './environment.js'
+import {axes,radius,fluid,sample,targetHeight,ringZone,halfDepth,ringMotion,surveyFor,surfaceNormal} from './environment.js'
 export const gears=[0,500/3600,1,10,100,1000,.01*C,.1*C,.5*C,C,2*C,3*C,4*C,5*C]
 export function throttle(g){
  let n=Math.floor(g),p=g-n
@@ -40,7 +40,30 @@ const zones=[
  [0,26,-58,14,'艦橋'],[0,-26,20,11,'腹艙'],
  ...[-1,1].flatMap(s=>[[s*47,0,128,22,'主推進器'],[s*47,0,93,22,'引擎艙'],[s*47,0,55,21,'引擎艙'],[s*47,0,17,17,'散熱段'],[s*58,0,-18,10,'散熱翼']])
 ].map(([x,y,z,r,part])=>({offset:V(x,y,z).multiplyScalar(.001),r:r*.001,part}))
-const envelopeOf=b=>b.shape?Math.max(...b.shape):b.dem?b.r+(b.id==='Moon'?11:6.4):b.id==='s136108'?1.54*b.r:b.r
+const envelopeOf=b=>b.shape?Math.max(...b.shape):b.dem?b.r+({Moon:11,Mars:28,Earth:6.4}[b.id]):b.id==='s136108'?1.54*b.r:b.r
+
+// A viewing point on the inbound hemisphere. Incline wide views of rings
+// without taking a shortcut through the planet to a fixed sunlit viewpoint.
+function arrivalSide(b,pos,wide){
+ const n=minus(pos,b.p).normalize()
+ if(!n.lengthSq())return overlook(b)
+ if(wide&&b.rings&&Math.abs(n.dot(b.axis))<.32){
+  n.addScaledVector(b.axis,(n.dot(b.axis)<0?-.36:.36)-n.dot(b.axis)).normalize()
+ }
+ return n
+}
+
+// Only an explicitly requested landmark can require a far-side transfer.
+// Chords of at most 40 degrees at 1.36 radii stay above the safety envelope.
+function surveyPath(b,from,to){
+ const r=Math.max(envelopeOf(b)*1.36,(b.rings?.[1]||0)*1.14)
+ const axis=V().crossVectors(from,to)
+ if(axis.lengthSq()<1e-10)axis.crossVectors(from,Math.abs(from.y)<.9?up:right)
+ axis.normalize()
+ const angle=from.angleTo(to),count=Math.ceil(angle/(Math.PI*2/9))
+ if(angle<.015)return []
+ return Array.from({length:count+1},(_,i)=>from.clone().applyAxisAngle(axis,angle*i/count).multiplyScalar(r))
+}
 export function flight(sys,event=()=>{},epoch=Date.now()){
  const rings=sys.ringBodies||sys.bodies.filter(b=>b.rings)
  const sources=sys.bodies.filter(b=>b.gm),effort=V(),pending=[],relative=V(),origin=V()
@@ -54,18 +77,31 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  let shock=0,bank=0,hull=100,part='',cooldown=0,local=null,ring=null,shield=0
  let detour=null,stalls=0,lastLeg=Infinity,stuck=0,turn=0
  let fixedHeight=null,nearLook=false,holding=null,gate=false,iceDelay=0
- function compose(v){
+ let site=null,route=[],legTime=0,legCount=0,settling=false,station=null
+ function observationView(v){
+  if(target.parent&&target.region){
+   const axis=target.parent.axis
+   const toward=minus(target.parent.p,pos).normalize()
+   return look(toward.applyAxisAngle(axis,.41).addScaledVector(axis,-.07),axis)
+  }
+  if(site){
+   const north=site.lat===90?right:target.axis
+   const polar=site.lat===90
+   return look(v,north).multiply(new Quaternion().setFromAxisAngle(up,polar?.018:-.08)).multiply(new Quaternion().setFromAxisAngle(right,polar?.15:.185))
+  }
   if(nearLook&&target.r){
    const radial=v.clone().normalize().negate()
    let tangent=V().crossVectors(target.axis,radial).normalize()
    if(tangent.length()<.1)tangent.crossVectors(right,radial).normalize()
-   att.copy(look(tangent.addScaledVector(radial,-.19),radial))
-  }else att.copy(look(v)).multiply(new Quaternion().setFromAxisAngle(up,.076)).multiply(new Quaternion().setFromAxisAngle(right,.14))
+   return look(tangent.addScaledVector(radial,-.19),radial)
+  }
+  return look(v).multiply(new Quaternion().setFromAxisAngle(up,.076)).multiply(new Quaternion().setFromAxisAngle(right,.14))
  }
- compose(minus(target.p,pos))
+ att.copy(observationView(minus(target.p,pos)))
  movement.applyQuaternion(att)
  function release(){
   mode='manual';phase='';detour=null;overdrive=stage=0
+  settling=false;route=[];legCount=0
   ramp=null;command=vel;align=null;coast=true;limit=authority(vel,hull<40)
  }
  function brake(){
@@ -145,7 +181,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  function select(b,choice='wide'){
   if(mode==='warp')brake()
   else if(mode==='auto')release()
-  target=b;setting=choice;align=null
+  target=b;setting=choice;align=null;site=null
  }
  function endpoint(){
   if(target.region)return target.p.clone()
@@ -161,18 +197,22 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   }
   if(mode==='warp'){brake();return}
   if(target.region&&pos.distanceTo(target.p)<.001){event('arrive',target);return}
-  holding=null;mode=kind;elapsed=progress=overdrive=stage=stalls=stuck=0
+  holding=station=null;mode=kind;elapsed=progress=overdrive=stage=stalls=stuck=legTime=0
+  settling=false
   free=false;pending.length=0;align=null;ramp=null;detour=null;lastLeg=Infinity
   command=throttle(gear);limit=authority(Math.max(vel,command),hull<40)
   nearLook=setting==='near'||(typeof setting==='number'&&setting<target.r*.2)
   fixedHeight=targetHeight(target,setting)
-  goal=overlook(target)
-  if(target===ref&&nearLook&&!target.region)goal=minus(pos,target.p).normalize()
-  gate=!!(target.shape||target.dem)&&fixedHeight<envelopeOf(target)-target.r+8&&pos.distanceTo(target.p)>envelopeOf(target)+10
-  trip=pos.distanceTo(endpoint())
+  const incoming=arrivalSide(target,pos,setting==='wide'&&target!==ref)
+  site=surveyFor(target,setting)
+  goal=site?surfaceNormal(site).applyQuaternion(target.rotation):incoming
+  route=site?surveyPath(target,incoming,goal):[]
+  legCount=route.length
+  gate=!site&&!!(target.shape||target.dem)&&fixedHeight<envelopeOf(target)-target.r+8&&pos.distanceTo(target.p)>envelopeOf(target)+10
+  trip=pos.distanceTo(route.length?target.p.clone().add(route[0]):endpoint())
   total=kind==='warp'?5.4+clamp(Math.log10(trip/1e7),0,3)*.6:0
   phase=kind==='warp'?'曲率場充能':gear?'航向校準':'待命 · 請選巡航速度'
-  capture=kind==='auto'&&vel>0&&movement.dot(minus(endpoint(),pos).normalize())<.99999
+  capture=kind==='auto'&&vel>0&&(movement.dot(minus(endpoint(),pos).normalize())<.99999||vel*vel>2*limit*trip)
   if(kind==='warp')ramp={from:vel,dt:1.5,age:0}
   event(kind,target)
  }
@@ -217,7 +257,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    if(!b.r)continue
    let rings=b.rings&&target.id!=='cassini'&&target.parent!==b
    let r=rings?b.rings[1]*1.04:envelopeOf(b)*1.12+.27
-   if(b===target&&fixedHeight<r-b.r)r=gate?envelopeOf(b)+3:radius(b,goal)+fixedHeight*.87
+   if(b===target&&fixedHeight<r-b.r)r=route.length||gate?envelopeOf(b)+3:radius(b,goal)+fixedHeight*.87
    let hit=intersect(pos,dir,len,b.p,r)
    if(mode==='auto'&&vel>.0001&&b!==target&&b!==ref&&pos.distanceToSquared(b.p)<(r+(vel+250)*12)**2){
     const v=closing(b,dir,vel)
@@ -369,16 +409,22 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    event('hit',ob)
   }
  }
- function done(){
-  let v=minus(target.p,pos)
-  holding=target.region?null:fixedHeight
-  ref=target;release();gear=command=vel=0;progress=1
-  impact.set(0,0,0);carry.set(0,0,0)
-  if(target.parent&&target.region){
-   const axis=target.parent.axis
-   const toward=minus(target.parent.p,pos).normalize()
-   att.copy(look(toward.applyAxisAngle(axis,.41).addScaledVector(axis,-.07),axis))
-  }else if(v.length()>.01)compose(v)
+ function finish(dt){
+  // Position capture and attitude capture are independent. There is no
+  // orientation assignment or camera reset on the frame that emits arrive.
+  if(!settling){
+   settling=true;ref=target;vel=overdrive=0;progress=1
+   holding=target.region?null:fixedHeight
+   station=site?surfaceNormal(site):null
+   impact.set(0,0,0);carry.set(0,0,0)
+  }
+  if(!target.region||target.parent){
+   phase='觀測姿態校準'
+   const pose=observationView(minus(target.p,pos))
+   att.rotateTowards(pose,Math.min(dt*1.05,att.angleTo(pose)*(1-Math.exp(-7*dt))))
+   if(att.angleTo(pose)>.0006)return
+  }
+  release();gear=command=0
   event('arrive',target)
  }
  function surroundings(){
@@ -408,6 +454,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   }
   effort.set(0,0,0);gravityLevel=0
   if(mode==='manual'){poweredStep(dt);return}
+  if(settling){finish(dt);return}
   let warp=mode==='warp',charge=warp?1.85:.8
   elapsed+=dt
   if(!warp&&(!gear||capture)){
@@ -418,8 +465,13 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    if(!vel){capture=false;limit=authority(command,hull<40);elapsed=0}
    advance(movement,ds,true);return
   }
-  let end=endpoint(),remaining=pos.distanceTo(end)
-  if(remaining<.0006){done();return}
+  let end=route.length?target.p.clone().add(route[0]):endpoint(),remaining=pos.distanceTo(end)
+  if(remaining<.0006){
+   if(!route.length){finish(dt);return}
+   route.shift();vel=progress=0;legTime=dt
+   trip=pos.distanceTo(route.length?target.p.clone().add(route[0]):endpoint())
+   return
+  }
   if(gate){
    const approach=target.p.clone().addScaledVector(goal,envelopeOf(target)+9)
    if(pos.distanceTo(approach)>.005)end=approach
@@ -429,19 +481,33 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(mode==='manual')return
   let dir=minus(to,pos),leg=dir.length()
   dir.normalize()
-  const settle=1-smooth(remaining/Math.max(.4,Math.min(1200,fixedHeight*.35)))
-  let rotation=look(dir)
-  if(!target.region&&settle>0){
-   const old=att.clone();compose(minus(target.p,pos));rotation.slerp(att,settle);att.copy(old)
+  const inward=minus(target.p,pos)
+  const observing=!target.region&&(site||(!detour&&inward.dot(dir)<0))
+  let rotation=observing?look(inward):look(dir)
+  if(!detour&&!route.length&&(!target.region||target.parent)){
+   const span=nearLook?Math.max(.4,target.r*.5):Math.max(1,Math.min(2e5,trip*.25))
+   const blend=1-smooth(remaining/span)
+   if(blend>0)rotation.slerp(observationView(inward),blend)
   }
-  att.rotateTowards(rotation,dt*(warp?2.2:1.65))
+  att.rotateTowards(rotation,dt*(warp?1.55:1.25))
   if(elapsed<charge){
    stage=elapsed/charge;overdrive=warp?stage*.22:0
    advance(movement,warp&&ramp?collapseField(dt):vel*dt,true)
    return
   }
   let ds=0,t=elapsed-charge
-  if(warp){
+  if(warp&&legTime){
+   // Finite local legs after warp exit, including the radial descent.
+   const duration=route.length?1.05:1.6
+   const ease=t=>{const x=clamp(t);return x**4/(x**4+(1-x)**4)}
+   const u=ease(legTime/duration)
+   legTime+=dt
+   progress=ease(legTime/duration)
+   ds=remaining*clamp((progress-u)/Math.max(1e-12,1-u))
+   if(legTime>=duration)ds=remaining
+   vel=Math.min(leg,ds)/dt;overdrive=0
+   phase=route.length?'繞行至觀測區':'接近觀測點'
+  }else if(warp){
    let x=clamp(t/total),fraction=x**7/(x**7+(1-x)**7)
    overdrive=(.22+.78*smooth(x*4))*(1-smooth((x-.54)*2.2))
    phase=detour?'曲線避障':x<.32?'進入曲率場':x<.57?'星際穿梭':'退出曲率場'
@@ -452,25 +518,30 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   }else{
    const vmax=throttle(gear)
    if(vel<=vmax)limit=authority(vmax,hull<40)
-   const plan=profile(leg,vel,vmax,limit,dt)
+   const plan=approachProfile(leg,vel,vmax,limit,dt)
    ds=plan.ds;vel=plan.v
    phase=detour?'自動避障':vel>vmax?'減速中':plan.braking?'進場減速':vel<vmax-1e-8?'推進器加速':'自動巡航'
    progress=clamp(1-remaining/Math.max(trip,.001))
   }
   movement.copy(dir)
   advance(dir,Math.min(leg,ds),true)
-  if(!gate&&!detour&&pos.distanceTo(end)<.00061)done()
  }
  function tick(dt){
   if(!(dt>0))return
   // Keep the departure frame through local manoeuvres. Change to the destination
   // frame only on approach and damp the relative drift with station keeping.
   const old=ref.p.clone(),before=target.p.clone(),speed0=vel
+  // Terminal survey legs use the rotating ground frame so the tolerance is
+  // independent of the planet's spin rate and the browser's frame interval.
+  const ground=site&&mode!=='manual'&&target===ref&&!route.length&&!settling
+   ?minus(pos,ref.p).applyQuaternion(ref.rotation.clone().invert()):null
   time+=dt*1000;sys.update(time)
   offset.copy(ref.p).sub(old)
-  pos.add(offset)
+  if(ground)pos.copy(ground).applyQuaternion(ref.rotation).add(ref.p)
+  else pos.add(offset)
+  if(site&&mode!=='manual')goal.copy(surfaceNormal(site)).applyQuaternion(target.rotation)
   if(holding!==null){
-   const n=minus(pos,ref.p).normalize()
+   const n=station?station.clone().applyQuaternion(ref.rotation):minus(pos,ref.p).normalize()
    pos.copy(ref.p).addScaledVector(n,radius(ref,n)+holding)
   }
   if(mode!=='manual'&&target!==ref&&(vel>0||mode==='warp')&&pos.distanceTo(target.p)<Math.max(target.r*6,vel*2,100)){
@@ -498,7 +569,8 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   hull=100;part='';impact.set(0,0,0);turn=0
   release();free=false;pending.length=0;gear=command=vel=0;nearLook=false
   pos.copy(ref.p).addScaledVector(overlook(ref),ref.r+targetHeight(ref,'wide'))
-  compose(minus(ref.p,pos));event('repair')
+  site=station=null
+  att.copy(observationView(minus(ref.p,pos)));event('repair')
  }
  function aim(){
   if(!hull)return
@@ -514,16 +586,17 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    return {distance:vel*vel/(2*a),seconds:vel/a,field:a>G0}
   },
   get mode(){return mode},get target(){return target},get phase(){return phase},get warp(){return overdrive},
-  get progress(){return progress},get shock(){return shock},get bank(){return bank},get hull(){return hull},
+  get progress(){return (legCount-route.length+progress)/(1+legCount)},get shock(){return shock},get bank(){return bank},get hull(){return hull},
   get holding(){return holding!==null},get command(){return mode==='auto'?throttle(gear):command},
   get speed(){return vel},get gear(){return gear},get ref(){return ref},get time(){return time},get stage(){return stage},
   get environment(){return local},get ring(){return ring},get damage(){return part},get thrust(){return accel},
   get shield(){return Math.max(shield,local?.load||0)},get observation(){return setting},
   get remaining(){return pos.distanceTo(endpoint())},get eta(){
+   if(settling)return att.angleTo(observationView(minus(target.p,pos)))/1.05
    if(detour)return Infinity
-   if(mode==='warp')return Math.max(.1,total+1.85-elapsed)
+   if(mode==='warp')return legTime?Math.max(.1,route.length*1.05+1.6-legTime):Math.max(.1,total+1.85-elapsed)+(route.length?(route.length-1)*1.05+1.6:0)
    if(!gear)return Infinity
-   if(capture||gate)return Infinity
-   return Math.max(0,.8-elapsed)+profile(this.remaining,vel,throttle(gear),limit).eta
+   if(capture||gate||route.length)return Infinity
+   return Math.max(0,.8-elapsed)+approachProfile(this.remaining,vel,throttle(gear),limit).eta
   }}
 }
