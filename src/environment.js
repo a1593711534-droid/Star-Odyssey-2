@@ -27,13 +27,23 @@ export function axes(b){
  const a=equator[b.id]/b.r
  return a?V(a,1/(a*a),a):b.id==='s136108'?V(1.54,.72,.94):V(1,1,1)
 }
+const polarMeans=new WeakMap()
 export function terrainHeight(data,n){
  if(!data)return 0
  let u=(.5-Math.atan2(n.z,n.x)/(2*Math.PI))*2880-.5
- let v=clamp(Math.acos(clamp(n.y,-1,1))*1440/Math.PI-.5,0,1439)
+ const raw=Math.acos(clamp(n.y,-1,1))*1440/Math.PI-.5,v=clamp(raw,0,1439)
  let x=Math.floor(u),y=Math.floor(v),i=(x+2880)%2880,j=(i+1)%2880
  const row=k=>data[k*2880+i]*(1-u+x)+data[k*2880+j]*(u-x)
- return .1*(row(y)*(1-v+y)+row(Math.min(1439,y+1))*(v-y))
+ const h=row(y)*(1-v+y)+row(Math.min(1439,y+1))*(v-y)
+ if(raw===v)return .1*h
+ // The DEM contains cell centres. All meridians converge to a single
+ // height in the last half-cell between the polar row and each pole.
+ if(!polarMeans.has(data)){
+  const mean=start=>data.subarray(start,start+2880).reduce((a,b)=>a+b,0)/2880
+  polarMeans.set(data,[mean(0),mean(1439*2880)])
+ }
+ const pole=polarMeans.get(data)[n.y>0?0:1]
+ return .1*(Math.abs(n.y)>1-1e-12?pole:h+(pole-h)*2*Math.abs(raw-v))
 }
 export function radius(b,n){
  if(b.dem)return b.r+terrainHeight(b.dem,n.clone().applyQuaternion(b.rotation.clone().invert()))

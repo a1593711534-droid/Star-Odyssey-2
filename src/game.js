@@ -3,11 +3,14 @@ import {altitude,fluid,surveyFor} from './environment.js'
 import {flight,throttle,gears,gearFor} from './flight.js'
 import {createView} from './view.js'
 import {atlas} from './atlas.js'
+import {localMap} from './local-map.js'
+import {geoLabel} from './local-route.js'
 import {keyboard} from './controls.js'
 import {nearby} from './nearby.js'
 import {soundtrack} from './audio.js'
 const $=s=>document.getElementById(s)
 const paths={
+ globe:'M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0M2 12h20M12 2C5 8 5 16 12 22C19 16 19 8 12 2Z',
  radar:'M12 12l8-8M15 2.46a10 10 0 1 0 6.54 6.54M12 6a6 6 0 1 0 6 6M12 11a1 1 0 1 1-.01 0M5 6l1 1',
  camera:'M3 6h12v12H3zM15 10l6-4v12l-6-4z',
  scan:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M2 12h5l2-4 4 8 2-4h7',
@@ -59,13 +62,15 @@ async function init(){
   try{localStorage.setItem('odyssey-surveys',JSON.stringify([...visits]))}catch{}
  }
  function event(name,b){
-  if(['brake','arrive','hit','depth','auto','warp','repair','manual','assist','inertial'].includes(name))controls.clear()
+  if(['brake','arrive','hit','depth','auto','warp','repair','manual','assist','inertial','parked','obstruction'].includes(name))controls.clear()
   audio.fx(name)
   if(name=='arrive'){
    record(b)
-   notify('已抵達 '+b.name+(b.region?'':' · '+range(altitude(b,f.pos)))+'   ·   探索紀錄 '+visits.size)
+   notify('已抵達 '+b.name+(b.region?'':' · '+range(altitude(b,f.pos)))+(f.mapSite?' · '+geoLabel(f.mapSite):b.r?' · G 天體地圖':' · 探索紀錄 '+visits.size))
   }
   if(name==='manual')notify('已解除自駕 · 維持航速')
+  if(name==='parked')notify('已煞停 · 定點觀測')
+  if(name==='obstruction')notify('前方有 '+b.name+' · 已停止繞行')
   if(name==='blocked')notify('航路受阻 · '+b.name+' · 已煞車，請改選航點')
   if(name==='ice')notify('穿過環面 · 微粒防護啟動')
   if(name==='depth')notify('超出深度模型 · 防護系統接手，已轉向外側')
@@ -91,11 +96,23 @@ async function init(){
   else f.start(mode)
  }
  const chart=atlas(sys,f,visits,fly,notify)
- let sensors=false,warned=null
- function overlay(){return chart.opened||!$('manual').hidden}
+ const globe=localMap(f,(point,level,drive)=>{
+  if(!f.relocate(point,level,drive))return false
+  controls.clear();view.reset();return true
+ },notify)
+ let sensors=false,warned=null,waitingForStop=false
+ function overlay(){return chart.opened||globe.opened||!$('manual').hidden}
  function close(){
-  chart.close();$('manual').hidden=$('gears').hidden=true
+  waitingForStop=false;chart.close();globe.close();$('manual').hidden=$('gears').hidden=true
   controls.clear()
+ }
+ function toggleLocal(){
+  if(globe.opened||waitingForStop){close();return}
+  close()
+  if(!f.localBody){notify('抵達天體附近後可開啟天體地圖');return}
+  if(f.speed||f.command){
+   f.brake();waitingForStop=true;notify('煞停後開啟天體地圖 · Esc 取消')
+  }else globe.open()
  }
  function toggleMap(){
   if(chart.opened)close()
@@ -120,6 +137,7 @@ async function init(){
  document.addEventListener('pointerdown',unlock)
  for(let closeBtn of document.querySelectorAll('.close'))closeBtn.onclick=close
  $('help').onclick=guide;$('openMap').onclick=$('info').onclick=toggleMap
+ $('openLocal').onclick=toggleLocal
  $('sound').onclick=toggleAudio
  $('camera').onclick=()=>{view.cockpit();$('camera').classList.toggle('on',view.cab);notify(view.cab?'駕駛艙視角':'第三人稱視角')}
  $('scan').onclick=()=>{sensors=!sensors;view.scan(sensors);$('sensor').hidden=!sensors;$('scan').classList.toggle('on',sensors)}
@@ -131,7 +149,7 @@ async function init(){
    else await (el.requestFullscreen||el.webkitRequestFullscreen).call(el)
   }catch{notify('此瀏覽器無法使用全螢幕')}
  }
- $('pilot').onclick=()=>{view.reset();f.start('auto')}
+ $('pilot').onclick=()=>{if(!f.transfer)view.reset();f.start('auto')}
  $('warp').onclick=()=>{view.reset();f.start('warp')}
  $('pin').onclick=()=>{controls.clear();view.reset();f.aim()}
  $('brake').onclick=f.brake
@@ -168,12 +186,14 @@ async function init(){
  })
  for(let el of document.querySelectorAll('[data-g]'))el.onclick=()=>{f.set(+el.dataset.g);$('gears').hidden=true;adjust()}
  addEventListener('keydown',e=>{
-  if(e.code=='Escape'){close();view.reset();return}
+  if(e.code=='Escape'){if(!overlay())view.reset();close();return}
   if(e.target.matches?.('input:not([type=range]),select')||e.ctrlKey||e.altKey||e.metaKey)return
   if(!f.hull){if(e.code=='Enter')f.repair();return}
   if(e.code=="KeyN"&&!e.repeat){toggleAudio();return}
   if(e.code=='KeyM'&&!e.repeat){toggleMap();return}
+  if(e.code=='KeyG'&&!e.repeat){toggleLocal();return}
   if(e.code=='KeyH'&&!e.repeat){guide();return}
+  if(!e.repeat&&(!overlay()||globe.opened)&&globe.shortcut(e.code)){e.preventDefault();return}
   if(overlay())return
   unlock(e)
   if(e.code.startsWith('Arrow')||e.code=='Space')e.preventDefault()
@@ -223,6 +243,7 @@ async function init(){
   if(b.region)notes.push(b.id=='oort'?'假想區域':'示意航點')
   else if(!b.map)notes.push('表面示意')
   const site=surveyFor(b,f.observation)
+  if(f.mapSite)notes.push(geoLabel(f.mapSite)+(f.mapSite.light?' · 觀測增亮':''))
   if(site)notes.push(site.name+(dist<site.h*2?' · 觀測增亮':''))
   if(['Moon','Earth','Mars'].includes(b.id)&&!b.dem)notes.push('測高未載入')
   if(b.id==='Mars'&&b.dem&&dist<650)notes.push('MOLA 測高')
@@ -238,11 +259,16 @@ async function init(){
   $('frame').textContent=f.ref?f.ref.name:'目標系'
   const cap=f.command
   const free=f.free,manual=f.mode==='manual'
+  const nearbyBody=f.localBody
+  $('openLocal').hidden=!nearbyBody
+  $('openLocal').querySelector('span').textContent=waitingForStop?'取消看圖':f.speed||f.command?'煞停看圖':'天體地圖'
+  $('openLocal').title=(f.speed||f.command?'煞停後開啟':'開啟')+(nearbyBody?.name||'')+'地圖  G'
   $('assist').hidden=!manual
   $('assist').setAttribute('aria-pressed',String(free))
   $('assist').querySelector('span').textContent=free?'慣性飛行':'輔助駕駛'
   $('thrustPad').hidden=!free
-  document.querySelector('.ticks').hidden=document.querySelector('.presets').hidden=free
+  document.querySelector('.ticks').hidden=document.querySelector('.presets').hidden=free||!!f.transfer
+  $('dial').disabled=!!f.transfer
   const stop=f.stopping,hazard=f.hazard()
   $('warning').hidden=!hazard
   if(hazard){
@@ -256,16 +282,19 @@ async function init(){
   $('drift').textContent=(f.slip>Math.PI/2?'倒飛 ':'航向偏角 ')+fmt(f.slip*180/Math.PI,1)+'°'
   const thrust=100*f.effort.length()
   $('command').textContent=free?(thrust>.01?'推力 '+fmt(thrust)+'%':'無推力')+' · 引力 '+fmt(f.gravity*1000,2)+' m/s²':f.mode==='warp'?'曲率推進':(f.mode==='auto'?'自駕上限 ':f.field?'場推 ':'指令 ')+speed(cap)+(f.speed>cap+.00001?' · 減速中':'')
+  if(f.transfer)$('command').textContent=(f.transfer.slow?'限制 1 g':'場推進 · 科幻')+(f.timeScale>1?' · 時間 ×'+fmt(f.timeScale):' · 相對地表')
   $('health').style.setProperty('--val',f.hull+'%')
   $('health').style.setProperty('--hp',f.hull>55?'#a3e1fc':f.hull>25?'#ffca74':'#ff7155')
   $('status').querySelector('b').textContent=f.hull+'%'
   $('mode').innerHTML='<em></em>'+(f.hull<40?'操控受損':f.holding?'定點觀測':free?'自由航行':f.mode==='warp'?'曲率場':f.field?'場推進 · 科幻':manual?'重力配平':modeLabel[f.mode])
   $('route').hidden=f.mode=='manual'
   $('pilot').classList.toggle('on',f.mode=='auto')
-  $('pilot').querySelector('span').textContent=f.mode=='auto'?'取消自駕':'自動駕駛'
+  $('pilot').querySelector('span').textContent=f.transfer?'中途停留':f.mode=='auto'?'取消自駕':'自動駕駛'
+  $('warp').hidden=!!f.transfer
   $('warp').querySelector('span').textContent=f.mode=='warp'?'中止穿梭':'星際穿梭'
   $('route').querySelector('strong').textContent=f.phase
   $('route').querySelector('span').textContent=f.mode=='auto'?!f.gear?'點左下角速度起航':!Number.isFinite(f.eta)?'航程重新估算中':'預計 '+duration(f.eta)+' · 光行時 '+duration(f.remaining/C):'WARP  /  '+duration(f.eta)
+  if(f.transfer)$('route').querySelector('span').textContent=geoLabel(f.mapSite)+(f.timeScale>1?' · 等待 ':' · ')+duration(f.eta)
   $('route').querySelector('b').style.width=100*f.progress+'%'
   if(!f.hull)$('wreck').hidden=false
   adjust()
@@ -291,6 +320,10 @@ async function init(){
   dt=Math.min(.5,dt)
   controls.tick()
   f.tick(dt);view.draw(dt);audio.update(f)
+  if(waitingForStop){
+   if(!f.localBody||f.command||f.free)waitingForStop=false
+   else if(!f.speed){waitingForStop=false;globe.open()}
+  }
   radar.draw(t)
   $('impact').style.opacity=f.shock
   since+=dt;frames++

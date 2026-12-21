@@ -218,7 +218,7 @@ export async function createView(canvas,sys,f){
    g.position.copy(rel);g.scale.setScalar(b.r)
    u.tm.value=tm;u.near.value=f.environment?.b===b?clamp((1.16-rel.length()/b.r)/.13):0
    const site=b===f.target&&surveyFor(b,f.observation)
-   u.survey.value=site?clamp(2-(rel.length()-b.r)/site.h):0
+   u.survey.value=b===f.target&&f.mapSite?.light?.68:site?clamp(2-(rel.length()-b.r)/site.h):0
    if(b.id==='Mars'&&b.dem&&rel.length()<b.r+1250){
     const n=rel.clone().negate().normalize().applyQuaternion(b.rotation.clone().invert())
     const lon=(360-Math.atan2(n.z,n.x)/deg)%360,lat=Math.asin(n.y)/deg

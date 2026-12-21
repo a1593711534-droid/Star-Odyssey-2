@@ -31,7 +31,10 @@
   <button id="info" title="查看天體資料"><span id="target">地球</span><span id="english">EARTH</span></button>
   <div id="distance">—</div>
   <div id="modelNote" hidden></div>
-  <button id="openMap" class="glass"><i data-icon="map"></i>星圖<kbd>M</kbd></button>
+  <div class="mapTools">
+   <button id="openMap" class="glass"><i data-icon="map"></i>星圖<kbd>M</kbd></button>
+   <button id="openLocal" class="glass" hidden><i data-icon="globe"></i><span>天體地圖</span><kbd>G</kbd></button>
+  </div>
  </section>
  <div id="contacts" role="group" aria-label="附近天體"></div>
  <button id="pin" aria-label="對準目標" title="對準目標  T"><svg viewBox="0 0 48 48"><path d="M6 18V9h9M33 9h9v9M42 30v9h-9m-18 0H6v-9"/><path class="diamond" d="M24 17l7 7-7 7-7-7Z"/></svg></button>
@@ -104,6 +107,48 @@
   </div>
  </div>
 </div>
+<div id="localMap" class="overlay" role="dialog" aria-modal="true" aria-labelledby="localTitle" hidden>
+ <div class="cartography">
+  <div class="bar"><h2><i data-icon="globe"></i><span id="localTitle"></span><small>天體地圖</small></h2><button class="close" data-icon="close" aria-label="關閉地圖"></button></div>
+  <div class="mapLayout">
+   <section class="plot">
+    <div class="plotHeading"><span>點選位置，立即自動飛往上空</span><span id="cursorGeo"></span></div>
+    <div class="plotFrame">
+     <canvas id="localChart" tabindex="0" aria-label="天體經緯圖，方向鍵移動游標，Enter 起航"></canvas>
+     <span id="mapCross"></span>
+    </div>
+    <div class="plotFoot"><span>目前位置　<b id="underShip"></b></span><span id="mapQuality"></span></div>
+   </section>
+   <aside class="flightChoices">
+    <span class="mapLabel">直接飛往</span>
+    <div class="poleButtons">
+     <button data-place="north"><span>↑</span>北極</button>
+     <button data-place="south"><span>↓</span>南極</button>
+     <button data-place="opposite"><span>◐</span>背面</button>
+    </div>
+    <div id="mapSites"></div>
+    <span class="mapLabel">繞行 30°</span>
+    <div class="stepButtons">
+     <button data-place="up">往北<kbd>I</kbd></button><button data-place="down">往南<kbd>K</kbd></button>
+     <button data-place="west">往西<kbd>Z</kbd></button><button data-place="east">往東<kbd>X</kbd></button>
+    </div>
+    <span class="mapLabel">到達高度</span>
+    <div id="localHeight">
+     <button data-level="keep" aria-pressed="true">原高度</button><button data-level="wide" aria-pressed="false">全貌</button><button data-level="near" aria-pressed="false">近飛</button>
+    </div>
+    <div class="mapModes">
+     <select id="localDrive" aria-label="繞行模式">
+      <option value="field">快速 · 場推進</option>
+      <option value="timelapse">1 g · 縮時</option>
+      <option value="realtime">1 g · 實時</option>
+     </select>
+     <label><input id="mapLight" type="checkbox" checked> 暗面增亮</label>
+    </div>
+    <div id="mapEstimate"></div>
+   </aside>
+  </div>
+ </div>
+</div>
 <div id="manual" class="overlay" hidden>
  <div class="guide">
   <div class="bar"><h2>飛行指南 <small>FLIGHT MANUAL</small></h2><button class="close" data-icon="close" aria-label="關閉"></button></div>
@@ -111,6 +156,10 @@
    <h3>從地球出發</h3>
    <p>打開星圖，選擇「月球」，選「近飛」和自駕上限，再按「自動駕駛」。上限為零時會待命，點左下角速度即可起航。目的地較遠時，可改用「星際穿梭」。靠近天體即可記錄探索成果，無須著陸。</p>
    <p>在星圖選火星、木星或土星後，打開「觀測位置」可直達奧林帕斯山、水手號峽谷、木星北極氣旋群或土星北極六角風暴。指定地點在背面時，導航會繞行。風暴為觀測重建，流動與閃電為模擬。</p>
+   <h3>繞到另一面</h3>
+   <p>抵達後按 G 打開天體地圖，點任意經緯度、北極、南極或背面就會起航。也可以用方向鍵移動游標，按 Enter 出發。P 或空白鍵沿途煞停。</p>
+   <p>預設使用科幻場推進。選 1 g 時，輔助系統配平重力和自轉，相對地表的繞行加速度限制為 1 g，速度上限 1 km/s。「縮時」會連同遊戲時鐘與天體運動一起快轉，抵達或煞停後恢復原速。</p>
+   <p>在天體附近以輔助駕駛停穩後，Page Up／Page Down 直達北極／南極。I、K、Z、X 分別向北、南、西、東繞 30°。慣性飛行仍使用原本的平移鍵。</p>
    <h3>輔助駕駛與慣性飛行</h3>
    <p>按 B 或點右下角的駕駛模式切換。白色準星是艦首，綠色飛行標記是實際移動方向。兩者分開代表正在側滑，偏角超過 90° 時會倒飛。綠色箭頭指向畫面外的航向。</p>
    <p>輔助駕駛會配平重力，逐漸修正航向。起步時按一下 W，再按住 D，可以看到艦首與航向短暫分開。低速以 1 g 為推力上限，超過 1 km/s 的指令或航速啟用科幻場推進。</p>
