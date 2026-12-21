@@ -18,6 +18,8 @@ const regionText={
 }
 function desc(b){
  if(b.region)return regionText[b.id]
+ if(b.id==='Io')return '選「佩雷火山」側觀傘狀噴發柱。依航海家 1 號影像模擬，高約 300 km。'
+ if(b.id==='Enceladus')return '選「南極冰泉」側觀虎紋裂隙上方的水氣與冰粒噴流。依卡西尼號影像模擬。'
  if(b.shape)return 'JPL 三軸橢球 · 表面紋理為'+(b.map?'合成圖。':'示意。')
  if(!b.map)return '表面未採用實測圖，形狀與紋理為示意。'
  if(b.id==='Earth')return b.dem?'Blue Marble 地形 · 取樣 0.125°，高程範圍 0 至 6.4 km。':'地球測高未載入，使用平均半徑。'
@@ -116,7 +118,7 @@ export function atlas(sys,f,visits,fly,notify){
   for(let el of $('filters').children)el.classList.toggle('selected',filter==el.dataset.key&&!search)
   if(search||filter=='minor'||filter=='log'){
    if(reset&&(search||filter=='log'&&[...visits].some(id=>!sys.lookup[id])))index()
-   items=sys.bodies.filter(b=>search?matches([b.id,b.english,b.name,b.sb?.[0],b.sb?.[1]],searchText):filter=='log'?visits.has(b.id):!!b.sb)
+   items=sys.bodies.filter(b=>search?matches([b.id,b.english,b.name,b.sb?.[0],b.sb?.[1]],searchText)||Object.values(surveys[b.id]||{}).some(site=>site.name.includes(searchText)):filter=='log'?visits.has(b.id):!!b.sb)
    if(search||filter=='log'){
     for(let chunk of Object.values(cache)){
      for(let row of chunk){

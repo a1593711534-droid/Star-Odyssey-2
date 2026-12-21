@@ -16,17 +16,34 @@ const f=flight(sys,undefined,epoch)
 let now=0
 const ctl=keyboard(f,{zoom:1},()=>now)
 const tap=code=>{ctl.change(code,true);ctl.change(code,false)}
-tap('KeyW');tap('KeyW')
-near(f.command*3600,100)
-tap('KeyS');near(f.command*3600,50)
-ctl.change('ShiftLeft',true);tap('KeyW');near(f.command*3600,55)
-ctl.clear();f.tick(.6);near(f.speed,.00980665*.6);f.tick(1);near(f.speed*3600,55)
-f.brake();f.tick(.5);near(f.speed,55/3600-.00980665*.5);f.tick(1.1)
-ctl.change('KeyW',true)
-for(now=0;now<320;now+=10){ctl.change('KeyW',true);ctl.tick()}
-near(f.command*3600,50)
-ctl.tick();near(f.command*3600,100)
-ctl.clear();now+=2000;ctl.tick();near(f.command*3600,100)
+const wait=dt=>{now+=dt*1000;ctl.tick();f.tick(dt)}
+const hold=(code,dt)=>{
+ ctl.change(code,true)
+ for(let i=0;i<dt*20;i++)wait(.05)
+ ctl.change(code,false)
+}
+near(f.cap*3600,500)
+f.setCap(gearFor(275/3600));wait(.5)
+near(f.command,0);near(f.speed,0)
+tap('BracketRight');near(f.cap*3600,500)
+tap('BracketLeft');hold('KeyW',.5);near(f.speed,0)
+tap('BracketRight')
+hold('KeyW',1);near(f.speed,.00980665)
+wait(.4);near(f.speed,.00980665)
+ctl.change('ShiftLeft',true);hold('KeyS',.5);ctl.clear()
+near(f.speed,.00980665*.95)
+hold('KeyW',15);near(f.speed*3600,500)
+tap('BracketRight');wait(.4);near(f.speed*3600,500)
+f.setCap(13);wait(.2);near(f.speed*3600,500)
+hold('KeyS',2);near(f.speed,500/3600-.00980665*2)
+wait(.3);near(f.speed,500/3600-.00980665*2)
+f.setCap(gearFor(100/3600));wait(.1);assert.ok(f.speed>f.cap)
+f.tick(12);near(f.speed*3600,100)
+hold('KeyS',4);near(f.speed,0)
+f.brake();near(f.cap*3600,100)
+ctl.change('KeyW',true);now+=8;ctl.change('KeyW',false);wait(.05)
+near(f.speed,.00980665*.008)
+f.brake();wait(.1)
 for(const v of [5/3600,50/3600,500/3600,1,1.025,10,100,1000,.01*C,.1*C,C,3.912*C,5*C]){
  for(const delta of [.1,1]){
   const down=adjustSpeed(v,-delta)
@@ -42,7 +59,7 @@ near(adjustSpeed(0,-1),0);near(adjustSpeed(5*C,1),5*C)
 function steer(fps,code,fine=false){
  let t=0,angle=0,command=0
  const input=keyboard({mode:'manual',hull:100,rotate(dx){angle+=dx/deg},
-  set(g){command=throttle(g)},get command(){return command}},{zoom:1},()=>t)
+  lever(input,dt){command+=input*dt*.00980665}},{zoom:1},()=>t)
  if(fine)input.change('ShiftLeft',true)
  input.change(code,true);input.change('KeyW',true)
  for(let i=1;i<=fps;i++){t=1000*i/fps;input.tick()}

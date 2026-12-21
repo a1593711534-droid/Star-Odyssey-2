@@ -1,4 +1,4 @@
-import {authority,gravity,correct,approachProfile,G0} from './drive.js'
+import {authority,gravity,correct,approachProfile,G0,TRIM} from './drive.js'
 import {Quaternion,Matrix4} from 'three'
 import {localMotion,localPlan,underShip,coordinates} from './local-route.js'
 import {V,C,up,clamp,smooth,minus} from './system.js'
@@ -56,8 +56,8 @@ function arrivalSide(b,pos,wide){
 
 // Only an explicitly requested landmark can require a far-side transfer.
 // Chords of at most 40 degrees at 1.36 radii stay above the safety envelope.
-function surveyPath(b,from,to){
- const r=Math.max(envelopeOf(b)*1.36,(b.rings?.[1]||0)*1.14)
+function surveyPath(b,from,to,height){
+ const r=Math.max(envelopeOf(b)*1.36,(b.rings?.[1]||0)*1.14,(envelopeOf(b)+height)*1.07)
  const axis=V().crossVectors(from,to)
  if(axis.lengthSq()<1e-10)axis.crossVectors(from,Math.abs(from.y)<.9?up:right)
  axis.normalize()
@@ -74,6 +74,8 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  let pos=overlook(target).multiplyScalar(target.r*2.76).add(target.p)
  const att=look(minus(target.p,pos)),movement=V(0,0,-1),impact=V(),offset=V(),carry=V()
  let mode='manual',phase='',gear=0,vel=0,ramp=null,command=0,accel=0
+ let capGear=1,emergency=false
+ const drift=V()
  let elapsed=0,trip=0,stage=0,total=0,overdrive=0,progress=0,goal=V(),setting='wide'
  let shock=0,bank=0,hull=100,part='',cooldown=0,local=null,ring=null,shield=0
  let detour=null,stalls=0,lastLeg=Infinity,stuck=0,turn=0
@@ -87,6 +89,12 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    return look(toward.applyAxisAngle(axis,.41).addScaledVector(axis,-.07),axis)
   }
   if(site){
+   if(site.focus){
+    const normal=surfaceNormal(site.focus).applyQuaternion(target.rotation)
+    const ray=v.clone().addScaledVector(normal,radius(target,normal)+site.focus.h)
+    // Aim the ship low enough for the vent to clear the bridge sill.
+    return look(ray,normal).multiply(new Quaternion().setFromAxisAngle(up,-.065)).multiply(new Quaternion().setFromAxisAngle(right,site.focus.pitch))
+   }
    if(transit)return localPose(v)
    const north=site.lat===90?right:target.axis
    const polar=site.lat===90
@@ -103,6 +111,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  att.copy(observationView(minus(target.p,pos)))
  movement.applyQuaternion(att)
  function release(){
+  drift.set(0,0,0);emergency=false
   transit=null
   mode='manual';phase='';detour=null;overdrive=stage=0
   settling=false;route=[];legCount=0
@@ -110,15 +119,17 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  function brake(){
   if(transit&&!settling){transit.motion.stop();event('brake');return}
-  if(mode==='manual'&&!free&&!command&&!coast&&vel>0)return
+  if(emergency)return
   const collapse=mode==='warp'
   release();gear=command=0;coast=false;free=false;pending.length=0
+  emergency=true
   if(collapse&&vel>0)ramp={from:vel,age:0,dt:.52}
   event('brake')
  }
  function inertial(value){
   if(!hull||mode!=='manual'||ramp||value===free)return
   free=value;holding=null;coast=true;pending.length=0
+  drift.set(0,0,0);emergency=false
   gear=gearFor(vel);command=vel;limit=authority(vel,hull<40)
   event(free?'inertial':'assist')
  }
@@ -131,11 +142,31 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(transit){brake();return}
   if(mode==='warp')brake()
   if(free)inertial(false)
-  if(n>0)holding=null
+  if(n>0){holding=null;emergency=false}
   gear=clamp(n,0,13);coast=false;ramp=null
   command=throttle(gear)
   limit=authority(Math.max(vel,command),hull<40)
   if(input!=='hold'&&Math.abs(vel-command)>.01)event('engine',command>vel)
+ }
+ // The manual ceiling survives navigation, braking and free flight. Raising
+ // it never starts the drive. Lowering it can request a finite braking burn.
+ function setCap(n){
+  if(!hull||mode!=='manual'||!Number.isFinite(n))return
+  capGear=clamp(n,0,gears.length-1)
+  if(!free&&command>throttle(capGear))set(capGear,'hold')
+ }
+ function lever(input,dt,brakingFrom=vel){
+  if(!hull||mode!=='manual'||free||ramp||!input||dt<=0)return
+  const cap=throttle(capGear)
+  if(input>0&&(!cap||vel>cap+1e-8))return
+  // Integrate over the key interval so sub-frame presses still count.
+  // S uses speed at key-down. Merely raising the ceiling to 5 c should
+  // not turn a subsequent low-speed brake into an instantaneous stop.
+  const a=authority(input>0?cap:Math.max(brakingFrom,vel),hull<40)
+  const speed=clamp(command+input*dt*a,0,cap)
+  if(speed===command)return
+  set(gearFor(speed),'hold')
+  command=speed;limit=a
  }
  function collapseField(dt){
   const before=vel
@@ -151,6 +182,8 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(ramp){advance(movement,collapseField(dt),false);return}
   const v=movement.clone().multiplyScalar(vel),initial=v.clone()
   let travel
+  const a=gravity(sources,pos,ref)
+  gravityLevel=a.length()
   if(free){
    // A tap between frames still contributes its actual impulse.
    const input=V()
@@ -161,22 +194,33 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
     if(p.dt<1e-10)pending.shift()
    }
    effort.copy(input)
-   const a=gravity(sources,pos,ref)
-   gravityLevel=a.length()
    a.addScaledVector(input.applyQuaternion(att),authority(0,hull<40))
    v.addScaledVector(a,dt).clampLength(0,C*5)
    travel=initial.add(v).multiplyScalar(.5*dt)
    command=vel=v.length();gear=gearFor(vel)
   }else{
+   // Keep the unbalanced impulse separate from commanded motion. Otherwise
+   // velocity hold would silently erase it on the very next physics tick.
+   const falling=holding===null&&!emergency&&gravityLevel>TRIM
+   if(falling)v.sub(drift)
+   else drift.set(0,0,0)
    const requested=coast?v.clone():V(0,0,-command).applyQuaternion(att)
-   if(Math.abs(vel-command)<1e-10)limit=authority(vel,hull<40)
+   if(Math.abs(v.length()-command)<1e-10)limit=authority(command,hull<40)
+   initial.copy(v)
    travel=correct(v,requested,limit,dt)
    effort.copy(v).sub(initial).divideScalar(dt*limit).applyQuaternion(att.clone().invert())
+   if(falling){
+    a.multiplyScalar(1-TRIM/gravityLevel)
+    travel.addScaledVector(drift,dt).addScaledVector(a,dt*dt*.5)
+    drift.addScaledVector(a,dt)
+    v.add(drift)
+   }
    vel=v.length()
   }
   if(local?.rho>1e-7&&vel>0){
    const drag=1/(1+Math.min(120,local.rho*vel*.11)*dt)
    v.multiplyScalar(drag).addScaledVector(local.flow,local.buffet*dt*.035*Math.sin(time*.006)*vel)
+   drift.multiplyScalar(drag)
    vel=v.length()
    travel.multiplyScalar((1+drag)*.5)
   }
@@ -205,6 +249,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(mode==='warp'){brake();return}
   if(target.region&&pos.distanceTo(target.p)<.001){event('arrive',target);return}
   holding=station=mapSite=null;mode=kind;elapsed=progress=overdrive=stage=stalls=stuck=legTime=0
+  drift.set(0,0,0);emergency=false
   settling=false
   free=false;pending.length=0;align=null;ramp=null;detour=null;lastLeg=Infinity
   command=throttle(gear);limit=authority(Math.max(vel,command),hull<40)
@@ -213,7 +258,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   const incoming=arrivalSide(target,pos,setting==='wide'&&target!==ref)
   site=surveyFor(target,setting)
   goal=site?surfaceNormal(site).applyQuaternion(target.rotation):incoming
-  route=site?surveyPath(target,incoming,goal):[]
+  route=site?surveyPath(target,incoming,goal,site.focus?fixedHeight:0):[]
   legCount=route.length
   gate=!site&&!!(target.shape||target.dem)&&fixedHeight<envelopeOf(target)-target.r+8&&pos.distanceTo(target.p)>envelopeOf(target)+10
   trip=pos.distanceTo(route.length?target.p.clone().add(route[0]):endpoint())
@@ -391,6 +436,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    return
   }
   ref=ob;carry.set(0,0,0);align=null;holding=null;pending.length=0
+  drift.set(0,0,0);emergency=false
   if(!contact){
    const out=minus(pos,ob.p).normalize()
    release();free=false;gear=vel=command=0;att.copy(look(out));movement.copy(out)
@@ -461,6 +507,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   fixedHeight=plan.h;setting=level==='near'?'near':'wide';nearLook=false
   route=[];legCount=legTime=0;settling=gate=capture=free=coast=false
   detour=align=holding=station=null
+  drift.set(0,0,0);emergency=false
   carry.set(0,0,0);impact.set(0,0,0);pending.length=0
   gear=command=stage=overdrive=progress=elapsed=0
   mode='auto';phase='準備繞行';limit=plan.accel
@@ -661,7 +708,10 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(mode!=='manual')brake()
   if(pos.distanceTo(target.p)>.0001){align=look(minus(target.p,pos));coast=false}
  }
- return {pos,att,tick,hazard,select,start,set,brake,rotate,drag,repair,aim,inertial,push,relocate,
+ return {pos,att,tick,hazard,select,start,set,setCap,lever,brake,rotate,drag,repair,aim,inertial,push,relocate,
+  get capGear(){return capGear},get cap(){return throttle(capGear)},
+  get emergency(){return emergency},
+  get residual(){return mode!=='manual'||holding!==null||emergency?0:free?gravityLevel:Math.max(0,gravityLevel-TRIM)},
   get localBody(){return localBody()},get transfer(){return transit?.plan},
   get timeScale(){return transit&&!settling?transit.motion.scale:1},
   get mapSite(){return transit||holding!==null?mapSite:null},

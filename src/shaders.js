@@ -244,6 +244,7 @@ vec3 saturnPole(vec2 p,vec3 base){
 export const surface=header+noise+weather+circulation+`
 uniform sampler2D topography;
 uniform vec3 tile;
+uniform float vent;
 void main(){
  #include <logdepthbuf_fragment>
  vec3 N=normalize(norm),V=normalize(view);
@@ -323,6 +324,25 @@ void main(){
    float cells=fb(ground*vec2(.12,.35)+vec2(tm*.028,0.));
    base*=mix(1.,.58+.82*cells,near);
   }
+ }
+ if(vent==1.){
+  vec3 radial=normalize(pos);
+  vec2 p=vec2(.5-atan(radial.z,radial.x)*.15915494,acos(clamp(radial.y,-1.,1.))*.3183099);
+  vec2 km=(p-vec2(.5+104.72/360.,.5+18.71/180.))*vec2(10840.,5722.);
+  if(length(km)<175.){
+   float grain=fb(km*.087);
+   float belt=length(km*vec2(.76,1.3))+grain*24.;
+   base*=1.-.55*(1.-smoothstep(35.,69.,belt));
+   float hot=abs(belt-26.+4.*sin(km.y*.29));
+   glow+=vec3(1.,.29,.025)*(exp(-hot*.59)*2.+exp(-length(km)*.029)*.83)*(.91+.09*sin(tm*2.2+grain*8.));
+  }
+ }
+ if(vent==2.&&normalize(pos).y<-.89){
+  vec2 km=normalize(pos).xz*252.;
+  float d=abs(mod(km.x+3.*fb(km*.12),34.)-17.);
+  float stripe=exp(-d*.57)*(1.-smoothstep(50.,71.,abs(km.y)))*(1.-smoothstep(55.,68.,abs(km.x)));
+  base*=1.-stripe*vec3(.65,.45,.31);
+  glow+=stripe*vec3(.015,.08,.15);
  }
  float lit=pow(max(.0,nd+relief),.52);
  float dayAmount=smoothstep(-.14,.17,nd);

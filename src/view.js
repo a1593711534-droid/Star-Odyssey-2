@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {displays} from './bridge.js'
 import {terrainSurface} from './terrain.js'
+import {plumeCloud} from './plumes.js'
 import {axes,halfDepth,surveyFor} from './environment.js'
 import {instruments,surfaceFinish} from './instruments.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
@@ -182,6 +183,7 @@ export async function createView(canvas,sys,f){
   let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:b.id=='Jupiter'?6:!b.map?3:(strength<.3?4:0)
   let u=uniforms({near:0,moon:b.id==='Moon'?1:0,terrain:b.dem?1:0,tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
   u.survey={value:0};u.topography={value:earth};u.tile={value:V()}
+  u.vent={value:b.id==='Io'?1:b.id==='Enceladus'?2:0}
   for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover','storm','lightning'])u[name]=sU[name]
   let geo=geom.Globe
   if(!b.map&&!b.shape&&b.r<230)geo=geom['Rock'+(b.group=='comet'?5:Math.abs([...b.id].reduce((n,x)=>n+x.charCodeAt(0),0))%5)]
@@ -202,6 +204,8 @@ export async function createView(canvas,sys,f){
   }
   let ringGroup=b.rings?ringSystem(b,geom.Annulus,ring,mobile):null
   if(ringGroup)g.add(ringGroup.g)
+  const plume=plumeCloud(b,mobile,rng(2612))
+  if(plume)g.add(plume.points)
   let tail
   if(b.group=='comet'){
    tail=new T.Group()
@@ -240,6 +244,7 @@ export async function createView(canvas,sys,f){
     if(h>0&&offset.addScaledVector(u.sun.value,-h).length()<b.parent.r)u.shade.value=.09
    }
    body.quaternion.copy(b.rotation)
+   plume?.update(tm,rel.length(),canvas.height*camera.projectionMatrix.elements[5]*.5,u.sun.value,u.shade.value,u.survey.value)
    if(g.children[1]&&strength)g.children[1].quaternion.copy(b.rotation)
    ringGroup?.update(u.sun.value,b,tm)
    if(tail){
@@ -256,13 +261,16 @@ export async function createView(canvas,sys,f){
  }
  resize();addEventListener('resize',resize)
  const temp=V(),camQ=new T.Quaternion(),weye=V()
+ let surveyTilt=0
  function draw(dt){
   frame++;tm+=dt
   let w=f.warp,k=clamp(f.speed/C),power=f.mode==='manual'?Math.max(0,-f.effort.z):Math.max(w,k*.9,clamp(f.thrust/1e5))
   camera.fov=(54+8*k+15*w+(camera.aspect<1?10:0))/zoom
   camera.updateProjectionMatrix()
   camQ.copy(f.att).multiply(free)
-  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler((-.235+.095*clamp((300-(f.environment?.h??300))/200))/zoom,.30/zoom,0,'YXZ')))
+  const focus=f.holding&&(f.mapSite?.focus||surveyFor(f.target,f.observation)?.focus)
+  surveyTilt+=((focus ? .115-focus.pitch : 0)-surveyTilt)*(1-Math.exp(-dt*4))
+  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler((-.235+surveyTilt+.095*clamp((300-(f.environment?.h??300))/200))/zoom,.30/zoom,0,'YXZ')))
   if(cab)camQ.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-.035/zoom))
   camera.quaternion.copy(camQ)
   const chaseKm=distance*(camera.aspect<1?.74:camera.aspect<1.4?.56:.49)

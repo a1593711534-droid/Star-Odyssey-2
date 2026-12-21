@@ -69,6 +69,8 @@ visit(returning,'Mars','wide','warp')
 visit(returning,'Earth','wide','auto',1/60)
 for(const step of [1/10,1/60])for(const choice of ['wide','near'])visit(launch(),'Moon',choice,'auto',step)
 for(const mode of ['auto','warp']){
+ visit(launch(),'Io','pele',mode)
+ visit(launch(),'Enceladus','jets',mode)
  visit(launch(),'Mars','olympus',mode)
  visit(launch(),'Mars','valles',mode)
  visit(launch(),'Jupiter','north',mode)

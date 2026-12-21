@@ -8,7 +8,7 @@
 <link rel="icon" href="mark.svg">
 <link rel="preload" crossorigin href="assets/earth-sm.webp" as="image">
 <link rel="preload" crossorigin href="assets/earth_clouds-sm.webp" as="image">
-<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="hud.css?v=20261222">
 </head>
 <body>
 <canvas id="space" aria-label="太陽系飛行視野"></canvas>
@@ -50,7 +50,7 @@
  <footer>
   <div id="drive">
    <div class="label"><i data-icon="speed"></i>相對速度 <span id="frame"></span></div>
-   <button id="dial" title="選擇精確速度"><span>0</span> <small>km/h</small><i data-icon="down"></i></button>
+   <button id="dial" title="設定速度上限"><span>0</span> <small>km/h</small><i data-icon="down"></i></button>
    <div id="command"></div>
    <div id="stopping" hidden></div>
    <div id="thrustPad" hidden aria-label="慣性飛行推進器">
@@ -61,10 +61,16 @@
     <button data-key="KeyK" aria-label="向下推進">下移<small>K</small></button>
     <button data-key="KeyX" aria-label="向右推進">右移<small>X</small></button>
    </div>
-   <div class="ticks"><input type="range" id="throttle" aria-label="調節速度" min="0" max="13" step=".01" value="0"></div>
+   <div id="pedals" hidden>
+    <button data-key="BracketLeft" title="降低上限 [" aria-label="降低上限">−</button>
+    <button data-key="KeyS" title="按住減速">減速 <kbd>S</kbd></button>
+    <button data-key="KeyW" title="按住加速">加速 <kbd>W</kbd></button>
+    <button data-key="BracketRight" title="提高上限 ]" aria-label="提高上限">＋</button>
+   </div>
+   <div class="ticks"><input type="range" id="throttle" aria-label="速度上限" min="0" max="13" step=".01" value="0"></div>
    <div class="presets"><button data-g="0">0</button><button data-g="5">1,000 km/s</button><button data-g="9">1c</button><button data-g="13">5c</button></div>
    <div id="gears" hidden><form id="exact">
-    <input type="number" id="value" placeholder="輸入速度" min="0" step="any" required aria-label="指定速度">
+    <input type="number" id="value" placeholder="輸入上限" min="0" step="any" required aria-label="指定速度上限">
     <select id="units" aria-label="速度單位"><option>km/h</option><option>km/s</option><option>c</option></select>
     <button>設定</button>
    </form></div>
@@ -156,13 +162,15 @@
    <h3>從地球出發</h3>
    <p>打開星圖，選擇「月球」，選「近飛」和自駕上限，再按「自動駕駛」。上限為零時會待命，點左下角速度即可起航。目的地較遠時，可改用「星際穿梭」。靠近天體即可記錄探索成果，無須著陸。</p>
    <p>在星圖選火星、木星或土星後，打開「觀測位置」可直達奧林帕斯山、水手號峽谷、木星北極氣旋群或土星北極六角風暴。指定地點在背面時，導航會繞行。風暴為觀測重建，流動與閃電為模擬。</p>
+   <p>搜尋「佩雷」或「冰泉」，選取衛星，再從「觀測位置」選佩雷火山或南極冰泉。艦艇會飛到側上方看噴流。按 G 可查看噴發區與側觀點，按 R 查看距離。噴流位置、亮度與動畫為觀測資料輔助的模擬。</p>
    <h3>繞到另一面</h3>
    <p>抵達後按 G 打開天體地圖，點任意經緯度、北極、南極或背面就會起航。也可以用方向鍵移動游標，按 Enter 出發。P 或空白鍵沿途煞停。</p>
    <p>預設使用科幻場推進。選 1 g 時，輔助系統配平重力和自轉，相對地表的繞行加速度限制為 1 g，速度上限 1 km/s。「縮時」會連同遊戲時鐘與天體運動一起快轉，抵達或煞停後恢復原速。</p>
    <p>在天體附近以輔助駕駛停穩後，Page Up／Page Down 直達北極／南極。I、K、Z、X 分別向北、南、西、東繞 30°。慣性飛行仍使用原本的平移鍵。</p>
    <h3>輔助駕駛與慣性飛行</h3>
    <p>按 B 或點右下角的駕駛模式切換。白色準星是艦首，綠色飛行標記是實際移動方向。兩者分開代表正在側滑，偏角超過 90° 時會倒飛。綠色箭頭指向畫面外的航向。</p>
-   <p>輔助駕駛會配平重力，逐漸修正航向。起步時按一下 W，再按住 D，可以看到艦首與航向短暫分開。低速以 1 g 為推力上限，超過 1 km/s 的指令或航速啟用科幻場推進。</p>
+   <p>先點速度數字、拉動刻度，或用 [ 和 ] 切換上限。按住 W 加速，按住 S 減速，放開維持航速。觸控可長按「加速」「減速」。提高上限不會自行起飛，調低至實速以下會逐漸減速。按住 Shift 可細調。空白鍵全力煞停並保留上限。</p>
+   <p>手動輔助可抵消最多 0.8 g 引力。接近極限會出現警告，超出部分會讓艦艇偏移，實速可能超過推進上限。按空白鍵啟動緊急配平，或重新自駕。定點觀測時由導航系統保持高度，開始推進後解除定點。按 R 查看引力與配平。</p>
    <p>慣性飛行會解除定點，受到引力和大氣影響。按住 W／S 前推或反推，Z／X 左右平移，I／K 上下平移。鬆手關閉推進器，轉動艦首不會改變原本的動量。觸控請長按左下方向鍵。選定航速或按煞車會切回輔助駕駛。</p>
    <p>煞停距離以當下按空白鍵估算，假設前方無障礙、外力已配平。高速場煞、穿梭中止與一般推進的減速能力不同。碰撞預警會按目前相對速度，直線推算未來 30 秒內已載入的固體天體。重力、轉向與加速可能改變結果，請提前煞車。</p>
    <h3>附近天體</h3>
@@ -170,7 +178,8 @@
    <div class="keys">
     <div><kbd>拖曳</kbd>轉向 · 右鍵或艦橋內拖曳環視</div><div><kbd>滾輪</kbd>縮放或拉遠 · 雙指捏合</div>
     <div><kbd>B</kbd>輔助／慣性飛行</div><div><kbd>Z X</kbd>慣性平移 · I / K 升降</div>
-    <div><kbd>W S</kbd>調速或前後推進</div><div><kbd>A D</kbd>左右轉向 · 方向鍵調整航向</div>
+    <div><kbd>W S</kbd>按住加減速或前後推進</div><div><kbd>A D</kbd>左右轉向 · 方向鍵調整航向</div>
+    <div><kbd>[ ]</kbd>降低或提高手動上限</div><div><kbd>G</kbd>天體地圖</div>
     <div><kbd>Shift</kbd>按住微調速度或轉向</div><div><kbd>V</kbd>顯示或隱藏附近天體</div>
     <div><kbd>Q E</kbd>滾轉</div><div><kbd>空白</kbd>煞車或中止導航</div>
     <div><kbd>M</kbd>星圖與探索紀錄</div><div><kbd>T</kbd>對準目標 · 點目標框</div>
@@ -179,7 +188,7 @@
     <div><kbd>N</kbd>音效與配樂</div><div><kbd>F</kbd>全螢幕</div>
    </div>
    <h3>速度與避障</h3>
-   <p>低速每次調整 50 km/h，按住 Shift 時為 5 km/h。達 3,600 km/h 時顯示為 1 km/s，速度越高，調速幅度越大。點速度數字可輸入精確速度或選檔。1c 為每秒 299,792.458 公里。手動速度相對於最近抵達的參照天體，自動駕駛可調整巡航上限。超光速、曲率穿梭、護盾與聲音是科幻演繹。</p>
+   <p>手動速度相對於最近抵達的參照天體，預設上限 500 km/h。低速最高推力為 1 g，上限或實速超過 1 km/s 時使用科幻場推進。自駕時 W／S 改為分段調整巡航上限，低速每次 50 km/h，按住 Shift 為 5 km/h。1c 為每秒 299,792.458 公里。超光速、曲率穿梭、護盾與聲音是科幻演繹。</p>
    <p>手動飛行會撞擊天體，按煞車會持續反推至停止。再次按自駕可保留當下航速並交回手動。艦橋內用方向鍵或切換外觀轉向，雙擊可回正。星環碎冰與塵埃為取樣。用感測器查看太陽風和磁場示意。星圖中有標示推估尺寸、近似軌道及未確認表面。</p>
    <p class="credits">天體資料來自 <a href="https://ssd.jpl.nasa.gov/" target="_blank" rel="noopener">NASA/JPL</a> 與 Astronomy Engine。表面貼圖來自 NASA VTAD 及 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>，後者依 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 轉檔縮放。<a href="https://github.com/a1593711534-droid/Star-Odyssey-2#readme" rel="noopener" target="_blank">資料來源與模型限制</a></p>
   </div>
@@ -187,5 +196,5 @@
 </div>
 <div id="wreck" class="overlay" hidden><div><h2>船體失效</h2><p>推進系統已離線</p><button id="repair" class="gold">修復並回到安全距離</button></div></div>
 <div id="loading"><img src="mark.svg" alt=""><div>STAR ODYSSEY <b>II</b></div><span>正在載入飛行系統</span></div>
-<script type="module" src="game.js"></script>
+<script type="module" src="game.js?v=20261222"></script>
 </body></html>

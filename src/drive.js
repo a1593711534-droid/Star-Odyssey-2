@@ -3,6 +3,9 @@ import {V,clamp,minus} from './system.js'
 // Kilometres, seconds. Above 1 km/s the assisted drive couples to a fictional
 // field. Its acceleration budget is fixed at the start of a speed change.
 export const G0=.00980665
+// Fictional continuous gravity trim. Guided flight and emergency station
+// keeping have a separate power supply. Free flight uses neither.
+export const TRIM=.8*G0
 export function authority(speed,damaged=false){
  return (damaged?.55:1)*(speed<=1?G0:Math.max(G0,(speed-1)/(4+Math.log10(speed)*.46)))
 }

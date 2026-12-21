@@ -1,5 +1,14 @@
 # 航行與近飛回歸紀錄
 
+## 手動限速、重力配平與噴流觀測
+
+從 `1d6c591` 接續。以 Node.js 24.19.0 建置並執行 `npm test`、`node tools/check.js --full`。五條延長自駕航線皆抵達，完整度 100%。
+
+- [操控](tools/navigation-check.js)與[動力](tools/dynamics-check.js)涵蓋自訂上限、零檔、跨檔、短按、長按、放開巡航、Shift 微調、低速煞車和空白鍵保留上限。每秒 10、30、60、144 幀測試從靜止加速至 1c，再降至 500 km/h。以地心距 7,000 km 的無阻力模型檢查超過 0.8 g 的累積速度與位移，並比較緊急配平與慣性飛行。
+- [抵達測試](tools/arrival-check.js)從地球出發，分別以 5c 上限自駕和曲率穿梭到佩雷火山及南極冰泉。兩個側觀位置的模型高度誤差均小於 1 m。舊有四個地標和 60 趟繞行測試也通過。這些精度指遊戲內部數值，噴流本身是程序模擬。
+- Windows 無頭 Edge 的 WebGL 2 測試涵蓋 1536 × 864 桌面與 1194 × 834 觸控模擬。輸入 275 km/h 後仍靜止，升至 500 km/h 後按住加速、鬆開巡航、減速、煞停。從星圖搜尋「佩雷」「冰泉」，穿梭並切換艦橋，再由土衛二地圖回到側觀點。桌面另測地球上空 7 km 開始手動飛行後的超載警告、感測讀值及緊急煞停。未在實體 iPad Pro 驗證。
+- 另用 `node tools/solar-check.js` 檢查四檔速度的太陽影像。用 [音訊測試](tools/audio-check.js)（`node tools/audio-check.js`）在 Edge 為兩顆衛星各離線合成 25 秒的 44.1 kHz 立體聲，檢查輸出非靜音、左右聲道差異、峰值和關閉後的衰減。兩個選用測試需要 Edge 及 playwright-core。音訊測試未涵蓋實機揚聲器。
+
 ## 天體地圖與極區繞行
 
 從 `fac696a` 接續。[local-check.js](tools/local-check.js) 已納入 `npm test`，可單獨執行 `node tools/local-check.js`。

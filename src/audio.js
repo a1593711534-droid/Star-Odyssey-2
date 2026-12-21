@@ -1,6 +1,27 @@
 import {clamp} from './system.js'
-export function soundtrack(){
+import {plumeSite} from './environment.js'
+import {G0} from './drive.js'
+
+// Four phrases in 6/8. The two observation scores share D and A, so the
+// navigation cue can ring out across the first bar of either arrangement.
+const themes={
+ Io:[
+  [38,45,50,53,57, [62,65,64,57]],
+  [34,41,50,53,57, [60,62,57]],
+  [36,43,48,52,55, [60,64,67,62]],
+  [33,40,50,52,57, [64,62,57]]
+ ],
+ Enceladus:[
+  [38,45,52,57,64, [76,81,83,78]],
+  [31,43,50,59,62, [74,78,81]],
+  [35,42,50,57,62, [78,76,74,69]],
+  [33,45,52,59,62, [71,76,74]]
+ ]
+}
+const hzOf=n=>440*2**((n-69)/12)
+export function soundtrack(createContext=()=>new AudioContext()){
  let stress,wind,ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false,lastDischarge=-10
+ let scene,jetPan,cabin,ventilation,trim,previousLoad=0
  function source(f,type,level,to){
   let osc=ctx.createOscillator(),vol=ctx.createGain()
   osc.type=type;osc.frequency.value=f;vol.gain.value=level
@@ -9,10 +30,10 @@ export function soundtrack(){
  }
  function tone(hz,at,duration,level,attack=.018,type='sine',end=hz,pan=0,echo=true){
   if(!active)return
-  let {osc,vol}=source(hz,type,.00001,ctx.createStereoPanner())
-  vol.disconnect()
   let side=ctx.createStereoPanner()
-  side.pan.value=pan;vol.connect(side);side.connect(output);if(echo)side.connect(send)
+  let {osc,vol}=source(hz,type,.00001,side)
+  side.pan.value=pan;side.connect(output);if(echo)side.connect(send)
+  osc.frequency.setValueAtTime(hz,at)
   osc.frequency.exponentialRampToValueAtTime(end,at+duration)
   let v=vol.gain;v.setValueAtTime(.00001,at);v.exponentialRampToValueAtTime(level,at+attack)
   v.exponentialRampToValueAtTime(.00001,at+duration)
@@ -27,7 +48,7 @@ export function soundtrack(){
   n.start();n.stop(t+sec)
  }
  function init(){
-  ctx=new AudioContext()
+  ctx=createContext()
   let limiter=ctx.createDynamicsCompressor()
   limiter.threshold.value=-17;limiter.ratio.value=5
   output=ctx.createGain();output.gain.value=.0001
@@ -47,7 +68,15 @@ export function soundtrack(){
   stress=ctx.createGain();stress.gain.value=0
   gust.connect(wind).connect(stress).connect(output);gust.start()
   engine=source(36,'sine',.023);engine.osc.start()
-  drive=source(73,'triangle',.003);drive.osc.start()
+  jetPan=ctx.createStereoPanner()
+  jetPan.connect(output)
+  drive=source(73,'triangle',.003,jetPan);drive.osc.start()
+  trim=source(49,'sine',0);trim.osc.start()
+  const fan=ctx.createBufferSource()
+  fan.buffer=noise;fan.loop=true;fan.playbackRate.value=.73
+  ventilation=ctx.createBiquadFilter();ventilation.type='bandpass';ventilation.Q.value=1.4
+  cabin=ctx.createGain();cabin.gain.value=0
+  fan.connect(ventilation).connect(cabin).connect(output);fan.start()
   let bed=ctx.createBufferSource();bed.buffer=noise;bed.loop=true
   air=ctx.createBiquadFilter();air.type='lowpass';air.frequency.value=110
   rumble=ctx.createGain();rumble.gain.value=.05
@@ -57,9 +86,9 @@ export function soundtrack(){
   if(value&&!ctx)init()
   active=value
   if(!ctx)return
-  if(active&&ctx.state!='running')ctx.resume()
+  if(active&&ctx.state!=='running'&&!ctx.startRendering)ctx.resume()
   output.gain.setTargetAtTime(active?.51:.0001,ctx.currentTime,.13)
-  if(value){next=ctx.currentTime+.4;fx('select')}
+  if(value){next=Math.max(next,ctx.currentTime+.4);fx('select')}
  }
  function fx(name){
   if(!active)return
@@ -92,7 +121,29 @@ export function soundtrack(){
    tone(1174.66,t+.045,.15,.023,.01,'sine')
   }
  }
- function update(f){
+ function surveyMusic(id,at){
+  const ice=id==='Enceladus',beat=ice?.82:.68
+  const phrase=themes[id][bar%4],notes=phrase[5]
+  for(let i=0;i<5;i++){
+   const hz=hzOf(phrase[i]),pan=(i-2)*.3
+   tone(hz,at+i*.08,beat*10,i?.043:.078,beat*1.4,'sine',hz*1.002,pan)
+   tone(hz*.998,at+i*.11,beat*8,.023,beat*1.8,'triangle',hz,-pan)
+  }
+  // Glassy overtones above the ice, slow bass pulses under the volcano.
+  if(!ice)for(const step of [0,3,4.5]){
+   const hz=hzOf(phrase[0])*.5
+   tone(hz*2.6,at+step*beat,1.4,step?.066:.107,.026,'sine',hz)
+  }
+  notes.forEach((note,i)=>{
+   const hz=hzOf(note),pan=Math.sin(bar*1.57+i*2.1)*.6
+   const t=at+[0,2,3,4.5][i]*beat
+   tone(hz,t,ice?3.6:2.8,.051,ice?.019:.31,'sine',hz,pan)
+   if(ice)tone(hz*2.007,t,.96,.016,.011,'sine',hz*2.004,-pan)
+   else tone(hz*.5,t,2.5,.029,.24,'triangle',hz*.499,-pan)
+  })
+  return at+beat*6
+ }
+ function update(f,bridge=false){
   if(!active)return
   let t=ctx.currentTime,power=clamp(Math.log10(f.speed+1)/6)
   let env=f.environment,windLevel=(env?.buffet||0)+.18*(env?.storm||0)
@@ -104,18 +155,32 @@ export function soundtrack(){
   wind.frequency.setTargetAtTime(240+windLevel*1600,t,.24)
   stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield,t,.18)
   let strain=f.mode==='manual'?clamp(f.effort.length()):clamp(Math.log10(1+Math.abs(f.thrust))/5)
+  const load=f.free?0:clamp(f.residual/G0)
+  trim.vol.gain.setTargetAtTime(load*.077,t,.18)
+  trim.osc.frequency.setTargetAtTime(49+11*load+Math.sin(t*8.2)*1.4,t,.07)
+  if(load>.025&&previousLoad<=.025)wash(160,2.1,1.54,.15,62)
+  previousLoad=load
+  jetPan.pan.setTargetAtTime(-clamp(f.effort.x,-1,1)*.75,t,.07)
+  cabin.gain.setTargetAtTime(bridge?.034+strain*.025:0,t,.33)
+  ventilation.frequency.setTargetAtTime(410+46*Math.sin(t*.42)+90*strain,t,.16)
   if(f.free)power=strain*.5
   engine.vol.gain.setTargetAtTime(.023+strain*.072+f.shield*.018,t,.1)
   engine.osc.frequency.setTargetAtTime(34+power*32+f.warp*26,t,.19)
   drive.osc.frequency.setTargetAtTime(67.6+power*64+f.warp*58,t,.27)
-  drive.vol.gain.setTargetAtTime(.007+.056*power,t,.18)
+  drive.vol.gain.setTargetAtTime(.007+.056*power+.03*strain,t,.18)
   air.frequency.setTargetAtTime(115+power*420+f.warp*1100+strain*360,t,.16)
   rumble.gain.setTargetAtTime(.045+power*.08+f.warp*.18+strain*.16,t,.14)
+  const destination=f.holding&&plumeSite(f.ref)?f.ref.id:null
+  if(destination!==scene){
+   scene=destination;bar=0
+   if(scene)next=t+.72
+  }
   if(t+.14<next)return
+  if(scene){next=surveyMusic(scene,Math.max(t+.06,next));bar++;return}
   let chords=[[38,45,52,57,64],[34,41,50,57,60],[41,48,53,57,64],[36,43,50,55,62],[38,45,53,60,65],[31,38,46,53,62],[34,41,48,53,60],[36,43,50,52,57]]
   let chord=chords[(bar+(env?.solar?3:env?.rho?1:0))%8],at=Math.max(t+.06,next)
   for(let [i,n] of chord.entries()){
-   let hz=440*2**((n-69)/12)
+   let hz=hzOf(n)
    for(let detune of [-.002,.002])tone(hz*(1+detune),at+i*.19,13,.047,3.1,'sine',hz*(1-detune),detune*312)
    if((i+bar)%3==0)tone(hz*2,at+i*.86,5,.046,.11,'sine',hz*2,i*.32-.64)
    if(f.mode!='manual')tone(hz*4,at+i*.61,2,.025,.065,'sine',hz*4,.5-i*.25)

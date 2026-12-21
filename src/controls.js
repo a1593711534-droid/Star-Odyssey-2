@@ -1,7 +1,7 @@
 import {C,clamp,deg} from './system.js'
 import {gearFor} from './flight.js'
 
-// End speed in km/s, number of keyboard steps in the band. Convert both ways
+// Autopilot trim. End speed in km/s, number of keyboard steps in the band. Convert both ways
 // so a W/S pair is reversible, including at unit boundaries and between presets.
 const bands=[[1,72],[10,180],[100,180],[1000,180],[C*.01,80],[C*.1,90],[C,180],[5*C,400]]
 export function adjustSpeed(value,ticks){
@@ -36,7 +36,7 @@ export function steerAxis(rate,input,dt){
 const flightKeys=new Set(['KeyZ','KeyX','KeyI','KeyK','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','ShiftLeft','ShiftRight'])
 export function keyboard(f,view,clock=()=>performance.now()){
  const keys=new Set()
- let last=clock(),held=0,next=.32,yaw=0,pitch=0,roll=0
+ let last=clock(),held=0,next=.32,yaw=0,pitch=0,roll=0,brakingFrom=0
  const pressing=(a,b)=>Number(keys.has(a)||keys.has(b))
  const direction=()=>pressing('KeyW')-pressing('KeyS')
  const fine=()=>pressing('ShiftLeft','ShiftRight')
@@ -51,7 +51,9 @@ export function keyboard(f,view,clock=()=>performance.now()){
   if(f.free){
    const scale=fine()?.1:1
    f.push((pressing('KeyX')-pressing('KeyZ'))*scale,(pressing('KeyI')-pressing('KeyK'))*scale,direction()*scale,dt)
-  }else if(direction()&&f.mode!=='warp'){
+  }else if(f.mode==='manual'){
+   if(direction())f.lever(direction()*(fine()?.1:1),dt,brakingFrom)
+  }else if(direction()&&f.mode==='auto'&&!f.transfer){
    held+=dt
    while(held>=next){
     nudge(direction(),false)
@@ -67,17 +69,25 @@ export function keyboard(f,view,clock=()=>performance.now()){
   if(Math.abs(x.angle)+Math.abs(y.angle)+Math.abs(z.angle)>1e-8)f.rotate(x.angle,y.angle,z.angle)
  }
  function change(code,down){
+  if(code==='BracketLeft'||code==='BracketRight'){
+   if(down&&f.mode==='manual'&&!f.free){
+    tick()
+    f.setCap(code==='BracketLeft'?Math.ceil(f.capGear)-1:Math.floor(f.capGear)+1)
+   }
+   return
+  }
   if(!flightKeys.has(code)||keys.has(code)===down)return
   tick()
   if(down)keys.add(code)
   else keys.delete(code)
   if(code==='KeyW'||code==='KeyS'){
+   if(direction()<0)brakingFrom=f.speed
    held=0;next=.32
-   if(down&&!f.free)nudge(direction(),true)
+   if(down&&f.mode==='auto'&&!f.transfer)nudge(direction(),true)
   }
  }
  function clear(){
   keys.clear();held=yaw=pitch=roll=0;next=.32;last=clock()
  }
- return {change,tick,clear}
+ return {change,tick,clear,pressed:code=>keys.has(code)}
 }

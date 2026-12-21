@@ -1,11 +1,12 @@
 import {system,fmt,C,AU,clamp,speed,range,duration} from './system.js'
-import {altitude,fluid,surveyFor} from './environment.js'
+import {altitude,fluid,surveyFor,plumeSite,surfaceNormal,radius} from './environment.js'
 import {flight,throttle,gears,gearFor} from './flight.js'
 import {createView} from './view.js'
 import {atlas} from './atlas.js'
 import {localMap} from './local-map.js'
 import {geoLabel} from './local-route.js'
 import {keyboard} from './controls.js'
+import {TRIM} from './drive.js'
 import {nearby} from './nearby.js'
 import {soundtrack} from './audio.js'
 const $=s=>document.getElementById(s)
@@ -149,24 +150,36 @@ async function init(){
    else await (el.requestFullscreen||el.webkitRequestFullscreen).call(el)
   }catch{notify('此瀏覽器無法使用全螢幕')}
  }
- $('pilot').onclick=()=>{if(!f.transfer)view.reset();f.start('auto')}
+ $('pilot').onclick=()=>{
+  if(!f.transfer)view.reset()
+  if(f.mode==='manual'&&!f.free)f.set(f.capGear,'hold')
+  f.start('auto')
+ }
  $('warp').onclick=()=>{view.reset();f.start('warp')}
  $('pin').onclick=()=>{controls.clear();view.reset();f.aim()}
  $('brake').onclick=f.brake
  $('assist').onclick=()=>{f.inertial(!f.free);readouts()}
- for(const el of $('thrustPad').children){
+ for(const el of document.querySelectorAll('#thrustPad button,#pedals button')){
   const key=el.dataset.key
   el.onpointerdown=e=>{
-   if(!f.free)return
+   if(f.mode!=='manual')return
+   if(key==='KeyW'&&!f.free&&!f.cap)notify('上限為零 · 點 ＋ 選擇速度')
    e.preventDefault();el.setPointerCapture(e.pointerId);controls.change(key,true)
   }
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>controls.change(key,false)
   el.oncontextmenu=e=>e.preventDefault()
  }
  $('repair').onclick=f.repair
- $('throttle').oninput=e=>{f.set(+e.target.value);adjust()}
+ function choose(n){
+  if(f.mode==='manual'){
+   if(f.free)f.inertial(false)
+   f.setCap(n)
+  }else if(f.mode==='auto'&&!f.transfer)f.set(n)
+  adjust()
+ }
+ $('throttle').oninput=e=>choose(+e.target.value)
  function adjust(){
-  let g=f.gear
+  let g=f.mode==='manual'?f.capGear:f.gear
   $('throttle').value=g
   document.querySelector('.ticks').style.setProperty('--val',g/13*100+'%')
   $('throttle').setAttribute('aria-valuetext',speed(throttle(g)))
@@ -175,7 +188,7 @@ async function init(){
   e.preventDefault()
   let value=+$('value').value*({'km/h':1/3600,'km/s':1,c:C}[$('units').value])
   if(!Number.isFinite(value)||value<0||value>5*C){notify('速度範圍為 0 至 5c');return}
-  f.set(gearFor(value));$('gears').hidden=true;adjust()
+  choose(gearFor(value));$('gears').hidden=true;$('value').blur()
  }
  $('dial').onclick=()=>{controls.clear();$('gears').hidden=!$('gears').hidden}
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#dial,#gears'))$('gears').hidden=true})
@@ -184,7 +197,7 @@ async function init(){
   btn.textContent=i==1?'500 km/h':speed(k)
   $('gears').append(btn)
  })
- for(let el of document.querySelectorAll('[data-g]'))el.onclick=()=>{f.set(+el.dataset.g);$('gears').hidden=true;adjust()}
+ for(let el of document.querySelectorAll('[data-g]'))el.onclick=()=>{choose(+el.dataset.g);$('gears').hidden=true}
  addEventListener('keydown',e=>{
   if(e.code=='Escape'){if(!overlay())view.reset();close();return}
   if(e.target.matches?.('input:not([type=range]),select')||e.ctrlKey||e.altKey||e.metaKey)return
@@ -199,6 +212,7 @@ async function init(){
   if(e.code.startsWith('Arrow')||e.code=='Space')e.preventDefault()
   if(e.repeat)return
   controls.change(e.code,true)
+  if(!f.free&&f.mode==='manual'&&e.code==='KeyW'&&!f.cap)notify('上限為零 · 按 ] 或點 ＋ 選擇速度')
   const hot={KeyB:'assist',KeyC:'camera',KeyV:'radar',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
   if(hot[e.code])$(hot[e.code]).click()
  })
@@ -242,9 +256,9 @@ async function init(){
   let notes=[]
   if(b.region)notes.push(b.id=='oort'?'假想區域':'示意航點')
   else if(!b.map)notes.push('表面示意')
-  const site=surveyFor(b,f.observation)
+  const site=f.mapSite?.focus?f.mapSite:surveyFor(b,f.observation)
   if(f.mapSite)notes.push(geoLabel(f.mapSite)+(f.mapSite.light?' · 觀測增亮':''))
-  if(site)notes.push(site.name+(dist<site.h*2?' · 觀測增亮':''))
+  if(site)notes.push(site.name+(site.focus?' · 噴流模擬':'')+(!f.mapSite&&dist<site.h*2?' · 觀測增亮':''))
   if(['Moon','Earth','Mars'].includes(b.id)&&!b.dem)notes.push('測高未載入')
   if(b.id==='Mars'&&b.dem&&dist<650)notes.push('MOLA 測高')
   if(f.environment&&f.environment.b===b&&dist<500)notes.push(f.environment.kind+' · 模擬')
@@ -257,7 +271,7 @@ async function init(){
   $('dial').firstElementChild.style.fontSize=v[0].length>7?'25px':''
   $('dial').querySelector('small').textContent=v[1]
   $('frame').textContent=f.ref?f.ref.name:'目標系'
-  const cap=f.command
+  const cap=f.mode==='manual'?f.cap:f.command
   const free=f.free,manual=f.mode==='manual'
   const nearbyBody=f.localBody
   $('openLocal').hidden=!nearbyBody
@@ -267,26 +281,36 @@ async function init(){
   $('assist').setAttribute('aria-pressed',String(free))
   $('assist').querySelector('span').textContent=free?'慣性飛行':'輔助駕駛'
   $('thrustPad').hidden=!free
-  document.querySelector('.ticks').hidden=document.querySelector('.presets').hidden=free||!!f.transfer
-  $('dial').disabled=!!f.transfer
+  $('pedals').hidden=!manual||free
+  for(const button of $('pedals').children)button.classList.toggle('engaged',controls.pressed(button.dataset.key))
+  const locked=!!f.transfer||f.mode==='warp'
+  document.querySelector('.ticks').hidden=document.querySelector('.presets').hidden=free||locked
+  $('dial').disabled=locked
+  if(locked)$('gears').hidden=true
   const stop=f.stopping,hazard=f.hazard()
-  $('warning').hidden=!hazard
+  const danger=manual&&!f.holding&&!f.emergency&&f.hull&&f.gravity>=TRIM*.9
+  $('warning').hidden=!hazard&&!danger
+  $('warning').classList.toggle('gravity',!hazard)
   if(hazard){
    if(warned!==hazard.b)audio.fx('warning')
    $('warning').textContent='碰撞預警 · '+hazard.b.name+' · 約 '+fmt(hazard.seconds,1)+' 秒'
+  }else if(danger){
+   if(!warned)audio.fx('warning')
+   $('warning').textContent=(free?'強引力':f.residual?'重力超出配平能力':'接近配平極限')+' · '+fmt(f.gravity*1000,2)+' m/s² · 可緊急煞車'
   }
-  warned=hazard?.b
+  warned=hazard?.b||danger
   $('stopping').hidden=!manual||f.speed<.00001
   $('stopping').textContent=(stop.field?'場煞 ':'煞停 ')+range(stop.distance)+' · '+(stop.seconds<100?fmt(stop.seconds,1)+' 秒':duration(stop.seconds))
   $('drift').hidden=!manual||f.speed<.00001
   $('drift').textContent=(f.slip>Math.PI/2?'倒飛 ':'航向偏角 ')+fmt(f.slip*180/Math.PI,1)+'°'
   const thrust=100*f.effort.length()
-  $('command').textContent=free?(thrust>.01?'推力 '+fmt(thrust)+'%':'無推力')+' · 引力 '+fmt(f.gravity*1000,2)+' m/s²':f.mode==='warp'?'曲率推進':(f.mode==='auto'?'自駕上限 ':f.field?'場推 ':'指令 ')+speed(cap)+(f.speed>cap+.00001?' · 減速中':'')
+  const state=f.emergency&&f.speed?'煞車中':f.holding&&f.gravity>TRIM?'強引力區':f.residual?'引力漂移':f.thrust>1e-6?'加速中':f.thrust<-.000001?'減速中':f.speed>cap+.00001?'超限':''
+  $('command').textContent=free?(thrust>.01?'推力 '+fmt(thrust)+'%':'無推力')+' · 引力 '+fmt(f.gravity*1000,2)+' m/s²':f.mode==='warp'?'曲率推進':(manual?'手動上限 ':'自駕上限 ')+speed(cap)+(state?' · '+state:'')
   if(f.transfer)$('command').textContent=(f.transfer.slow?'限制 1 g':'場推進 · 科幻')+(f.timeScale>1?' · 時間 ×'+fmt(f.timeScale):' · 相對地表')
   $('health').style.setProperty('--val',f.hull+'%')
   $('health').style.setProperty('--hp',f.hull>55?'#a3e1fc':f.hull>25?'#ffca74':'#ff7155')
   $('status').querySelector('b').textContent=f.hull+'%'
-  $('mode').innerHTML='<em></em>'+(f.hull<40?'操控受損':f.holding?'定點觀測':free?'自由航行':f.mode==='warp'?'曲率場':f.field?'場推進 · 科幻':manual?'重力配平':modeLabel[f.mode])
+  $('mode').innerHTML='<em></em>'+(f.hull<40?'操控受損':f.holding?'定點觀測':free?'自由航行':f.mode==='warp'?'曲率場':f.emergency?'緊急配平':f.residual?'配平超載':f.field?'場推進 · 科幻':manual?'重力配平':modeLabel[f.mode])
   $('route').hidden=f.mode=='manual'
   $('pilot').classList.toggle('on',f.mode=='auto')
   $('pilot').querySelector('span').textContent=f.transfer?'中途停留':f.mode=='auto'?'取消自駕':'自動駕駛'
@@ -307,6 +331,13 @@ async function init(){
    let zone=r<.15?'日冕附近':r<2?'內太陽系':r<3.4?'主帶日距':r<30?'外太陽系':r<50?'古柏帶日距':r<90?'散射盤日距':r<122?'日鞘':r<2000?'星際介質':'假想奧爾特雲'
    let e=f.environment
    let conditions=e?'<br>'+e.b.name+' · '+e.kind+(e.rho?'<br>氣壓 '+e.pressure.toPrecision(3)+' kPa<br>密度 '+e.rho.toPrecision(3)+' kg/m³<br>風速 '+fmt(e.wind,1)+' m/s':'')+'<br>熱防護 '+fmt(f.shield*100)+'%':''
+   if(manual)conditions+='<br>引力 '+fmt(f.gravity*1000,3)+' m/s²<br>'+(free?'未配平':f.holding||f.emergency?'定點配平':f.residual?'剩餘引力 '+fmt(f.residual*1000,2)+' m/s²':'配平負載 '+fmt(100*f.gravity/TRIM)+'%')
+   const plume=plumeSite(b)
+   if(plume&&dist<b.r*4){
+    const n=surfaceNormal(plume.focus).applyQuaternion(b.rotation)
+    const origin=b.p.clone().addScaledVector(n,radius(b,n))
+    conditions+='<br>'+plume.name+' · '+(b.id==='Io'?'火山噴發柱':'水氣與冰粒')+'<br>距噴發區中心 '+range(f.pos.distanceTo(origin))
+   }
    if(e?.storm)conditions+='<br>雷暴活動 '+fmt(e.storm*100)+'%'+(e.lightning>.1?' · 雲內放電':'')
    if(f.ring)conditions+='<br>距環面 '+range(Math.abs(f.ring.height))+' · 相對密度 '+fmt(f.ring.density*100)+'%<br>相對環冰 '+speed(f.ring.relative.length())
    $('sensor').innerHTML='<b>環境感測 · 模型估算</b><br>橙線 太陽風　藍線 磁場<br>'+zone+'  /  '+fmt(r,3)+' AU<br>日照 '+(1361/r**2).toPrecision(3)+' W/m²<br>太陽風質子 '+(r<90?(5/r**2).toPrecision(3)+' cm⁻³':'—')+'<br>行星偶極場 '+mag+'<br>塵埃與氣體 · '+(r>122?'星際':'行星際')+'<br>'+new Date(f.time).toISOString().slice(0,19).replace('T',' ')+' UTC'+conditions
@@ -319,7 +350,7 @@ async function init(){
   if(document.hidden||overlay())return
   dt=Math.min(.5,dt)
   controls.tick()
-  f.tick(dt);view.draw(dt);audio.update(f)
+  f.tick(dt);view.draw(dt);audio.update(f,view.cab)
   if(waitingForStop){
    if(!f.localBody||f.command||f.free)waitingForStop=false
    else if(!f.speed){waitingForStop=false;globe.open()}

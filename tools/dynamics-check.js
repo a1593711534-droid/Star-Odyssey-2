@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {flight,gearFor,look} from '../src/flight.js'
 import {keyboard} from '../src/controls.js'
-import {G0,gravity,profile,approachProfile,authority} from '../src/drive.js'
+import {G0,TRIM,gravity,profile,approachProfile,authority} from '../src/drive.js'
 import {altitude,radius,targetHeight,ringZone,ringMotion,halfDepth} from '../src/environment.js'
 import {system,V,up,deg,C} from '../src/system.js'
 
@@ -67,6 +67,34 @@ ms+=100;ctl.tick();f.tick(.1);near(f.speed,lateral)
 f.brake();f.tick(.5);near(f.speed,0);assert.ok(!f.free)
 const earth=b.Earth,p=earth.p.clone().add(V(7000,0,0))
 near(gravity([earth],p,earth).x,-398600.435507/7000**2)
+// With no atmosphere, a 7000 km geocentric radius overloads continuous
+// trim. A drifting ship must retain all of the residual impulse.
+for(const fps of [10,60,144]){
+ const ship=flight({...empty,bodies:[earth]},undefined,epoch)
+ ship.tick(1);near(ship.speed,0)
+ ship.pos.copy(p)
+ simulate(ship,2,fps)
+ const excess=earth.gm/7000**2-TRIM
+ near(ship.residual,excess,1e-8);near(ship.speed,2*excess,1e-8)
+ near(p.distanceTo(ship.pos),2*excess,3e-6)
+ ship.brake();ship.tick(1);near(ship.residual,0);near(ship.speed,0)
+ ship.inertial(true);ship.tick(1);near(ship.speed,earth.gm/7000**2,3e-8)
+}
+for(const fps of [10,30,60,144]){
+ const craft=ship()
+ let clock=0
+ const keys=keyboard(craft,{zoom:1},()=>clock)
+ craft.setCap(9);craft.tick(.5);near(craft.speed,0)
+ keys.change('KeyW',true)
+ for(let i=1;i<=fps*8;i++){
+  clock=i*1000/fps;keys.tick();craft.tick(1/fps)
+  assert.ok(craft.speed<=C+1e-7)
+ }
+ near(craft.speed,C,1e-6)
+ keys.clear();craft.setCap(1);craft.tick(.025)
+ assert.ok(craft.speed<C&&craft.speed>0.99*C)
+ craft.tick(8);near(craft.speed,500/3600)
+}
 const g=flight(sys,undefined,epoch)
 g.inertial(true);g.tick(.1)
 assert.ok(g.gravity>.00127&&g.gravity<.00131)

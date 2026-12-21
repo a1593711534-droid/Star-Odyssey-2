@@ -3,6 +3,10 @@ import {clamp,minus,V,deg} from './system.js'
 // Body-fixed planetocentric coordinates, east-positive. The polar surveys
 // frame the whole circulation system, not a point inside the upper clouds.
 export const surveys={
+ // lat/lon mark the ship, not the vent. Sight along the limb to see the
+ // full height of the plume. Pele's 255.28° W is 104.72° E here.
+ Io:{pele:{name:'佩雷火山',lat:7.29,lon:104.72,h:365,focus:{lat:-18.71,lon:104.72,h:142,pitch:-.05}}},
+ Enceladus:{jets:{name:'南極冰泉',lat:-50,lon:38,h:150,focus:{lat:-90,lon:0,h:60,pitch:-.10}}},
  Mars:{
   olympus:{name:'奧林帕斯山',lat:18.4,lon:226,h:535},
   valles:{name:'水手號峽谷',lat:-13.74,lon:300.8,h:305}
@@ -11,6 +15,7 @@ export const surveys={
  Saturn:{north:{name:'北極六角風暴',lat:90,lon:0,h:41000}}
 }
 export const surveyFor=(b,setting)=>surveys[b.id]?.[setting]
+export const plumeSite=b=>b.id==='Io'?surveys.Io.pele:b.id==='Enceladus'?surveys.Enceladus.jets:null
 export function surfaceNormal({lat,lon}){
  const a=lat*deg,l=lon*deg
  return V(Math.cos(a)*Math.cos(l),Math.sin(a),-Math.cos(a)*Math.sin(l))

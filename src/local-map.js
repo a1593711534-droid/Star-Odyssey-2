@@ -92,7 +92,14 @@ export function localMap(f,fly,notify){
    bg.strokeStyle='#081427';bg.lineWidth=2;bg.stroke()
    bg.beginPath();bg.arc(x,y,r+3,0,Math.PI*2);bg.strokeStyle=color;bg.lineWidth=1;bg.stroke()
   }
-  for(const site of Object.values(surveys[body.id]||{}))if(site.lat<90&&body.dem)marker({...site,lon:wrapLon(site.lon)},'#ffd38b',3)
+  for(const site of Object.values(surveys[body.id]||{})){
+   if(site.lat<90&&(body.dem||site.focus))marker({...site,lon:wrapLon(site.lon)},'#ffd38b',3)
+   if(site.focus?.lat===-90){
+    const x=w/2
+    bg.beginPath();bg.moveTo(x,h);bg.lineTo(x-6,h-9);bg.lineTo(x+6,h-9)
+    bg.fillStyle='#ff9870';bg.fill()
+   }else if(site.focus)marker(site.focus,'#ff9870',4)
+  }
   marker(current,'#66f2ff',5)
   preview(cursor,selection)
  }
@@ -117,7 +124,7 @@ export function localMap(f,fly,notify){
   for(const site of Object.values(surveys[body.id]||{})){
    if(body.id==='Mars'&&!body.dem)continue
    const btn=document.createElement('button')
-   btn.textContent=site.name+' · '+range(site.h)
+   btn.textContent=site.name+(site.focus?' 側觀':'')+' · '+range(site.h)
    btn.onpointerenter=()=>preview(site,site.h)
    btn.onclick=()=>launch(site,site.h)
    $('mapSites').append(btn)
@@ -129,7 +136,7 @@ export function localMap(f,fly,notify){
   bitmap.onload=()=>{
    if(ticket!==revision)return
    image=bitmap
-   $('mapQuality').textContent=body.id==='Sun'?'光球示意圖':'合成底圖 · 深色為夜側'
+   $('mapQuality').textContent=body.id==='Sun'?'光球示意圖':Object.values(surveys[body.id]||{}).some(s=>s.focus)?'橙色噴發區 · 金色側觀點':'合成底圖 · 深色為夜側'
    draw()
   }
   bitmap.onerror=()=>{if(ticket===revision)$('mapQuality').textContent='底圖未載入 · 模型經緯網'}
