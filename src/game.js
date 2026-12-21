@@ -57,7 +57,7 @@ async function init(){
   try{localStorage.setItem('odyssey-surveys',JSON.stringify([...visits]))}catch{}
  }
  function event(name,b){
-  if(['brake','arrive','hit','depth','auto','warp','repair','manual'].includes(name))controls.clear()
+  if(['brake','arrive','hit','depth','auto','warp','repair','manual','assist','inertial'].includes(name))controls.clear()
   audio.fx(name)
   if(name=='arrive'){
    record(b)
@@ -72,7 +72,9 @@ async function init(){
   if(name==='ice')notify('穿過環面 · 微粒防護啟動')
   if(name==='depth')notify('超出深度模型 · 防護系統接手，已轉向外側')
   if(name=='hit')notify('碰撞警告  ·  '+f.damage+'  ·  '+b.name+'  ·  船體 '+f.hull+'%')
-  if(name=='brake'){notify('推進中止');lastWarp=false}
+  if(name==='inertial')notify('慣性飛行 · 鬆手滑行，按住方向推進')
+  if(name==='assist')notify('輔助駕駛 · 已接手配平')
+  if(name=='brake'){notify(f.speed?'反推煞車中':'推進中止');lastWarp=false}
   if(name=='warp'||name=='auto'){lastWarp=name=='warp';$('message').style.opacity=0}
   if(name=='repair'){notify('船體已修復');$('wreck').hidden=true}
  }
@@ -91,7 +93,7 @@ async function init(){
   else f.start(mode)
  }
  const chart=atlas(sys,f,visits,fly,notify)
- let sensors=false,closed=false
+ let sensors=false,warned=null
  function overlay(){return chart.opened||!$('manual').hidden}
  function close(){
   chart.close();$('manual').hidden=$('gears').hidden=true
@@ -135,6 +137,16 @@ async function init(){
  $('warp').onclick=()=>{view.reset();f.start('warp')}
  $('pin').onclick=()=>{controls.clear();view.reset();f.aim()}
  $('brake').onclick=f.brake
+ $('assist').onclick=()=>{f.inertial(!f.free);readouts()}
+ for(const el of $('thrustPad').children){
+  const key=el.dataset.key
+  el.onpointerdown=e=>{
+   if(!f.free)return
+   e.preventDefault();el.setPointerCapture(e.pointerId);controls.change(key,true)
+  }
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>controls.change(key,false)
+  el.oncontextmenu=e=>e.preventDefault()
+ }
  $('repair').onclick=f.repair
  $('throttle').oninput=e=>{f.set(+e.target.value);adjust()}
  function adjust(){
@@ -169,7 +181,7 @@ async function init(){
   if(e.code.startsWith('Arrow')||e.code=='Space')e.preventDefault()
   if(e.repeat)return
   controls.change(e.code,true)
-  const hot={KeyC:'camera',KeyV:'radar',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
+  const hot={KeyB:'assist',KeyC:'camera',KeyV:'radar',KeyN:'sound',KeyR:'scan',KeyF:'full',KeyT:'pin',KeyJ:'warp',KeyP:'pilot',Space:'brake'}
   if(hot[e.code])$(hot[e.code]).click()
  })
  addEventListener('keyup',e=>controls.change(e.code,false))
@@ -193,7 +205,7 @@ async function init(){
   }
   let dx=(x-before[0])*.003/view.zoom,dy=(before[1]-y)*.003/view.zoom
   if(before[2]==2||view.cab||f.mode!='manual')view.pan(dx,dy)
-  else f.rotate(dx,dy)
+  else f.drag(dx,dy)
  }
  canvas.onwheel=e=>{e.preventDefault();view.zoomBy(Math.exp(-e.deltaY*.0015))}
  canvas.ondblclick=()=>view.reset()
@@ -201,7 +213,7 @@ async function init(){
   controls.clear();now=performance.now()
   if(activated&&!mute){audio.enable(!document.hidden);audioIcon()}
  })
- let modeLabel={manual:'手動駕駛',auto:'自動駕駛',warp:'星際穿梭'}
+ let modeLabel={manual:'手動航行',auto:'自動駕駛',warp:'星際穿梭'}
  function readouts(){
   let b=f.target,dist=altitude(b,f.pos),way=b.region
   if(dist<Math.max(.01,b.r*2))record(b)
@@ -224,11 +236,29 @@ async function init(){
   $('dial').querySelector('small').textContent=v[1]
   $('frame').textContent=f.ref?f.ref.name:'目標系'
   const cap=f.command
-  $('command').textContent=f.mode==='warp'?'曲率推進':(f.mode==='auto'?'自駕上限 ':'指令 ')+speed(cap)+(f.speed>cap+.00001?' · 減速中':'')
+  const free=f.free,manual=f.mode==='manual'
+  $('assist').hidden=!manual
+  $('assist').setAttribute('aria-pressed',String(free))
+  $('assist').querySelector('span').textContent=free?'慣性飛行':'輔助駕駛'
+  $('thrustPad').hidden=!free
+  document.querySelector('.ticks').hidden=document.querySelector('.presets').hidden=free
+  const stop=f.stopping,hazard=f.hazard()
+  $('warning').hidden=!hazard
+  if(hazard){
+   if(warned!==hazard.b)audio.fx('warning')
+   $('warning').textContent='碰撞預警 · '+hazard.b.name+' · 約 '+fmt(hazard.seconds,1)+' 秒'
+  }
+  warned=hazard?.b
+  $('stopping').hidden=!manual||f.speed<.00001
+  $('stopping').textContent=(stop.field?'場煞 ':'煞停 ')+range(stop.distance)+' · '+(stop.seconds<100?fmt(stop.seconds,1)+' 秒':duration(stop.seconds))
+  $('drift').hidden=!manual||f.speed<.00001
+  $('drift').textContent=(f.slip>Math.PI/2?'倒飛 ':'航向偏角 ')+fmt(f.slip*180/Math.PI,1)+'°'
+  const thrust=100*f.effort.length()
+  $('command').textContent=free?(thrust>.01?'推力 '+fmt(thrust)+'%':'無推力')+' · 引力 '+fmt(f.gravity*1000,2)+' m/s²':f.mode==='warp'?'曲率推進':(f.mode==='auto'?'自駕上限 ':f.field?'場推 ':'指令 ')+speed(cap)+(f.speed>cap+.00001?' · 減速中':'')
   $('health').style.setProperty('--val',f.hull+'%')
   $('health').style.setProperty('--hp',f.hull>55?'#a3e1fc':f.hull>25?'#ffca74':'#ff7155')
   $('status').querySelector('b').textContent=f.hull+'%'
-  $('mode').innerHTML='<em></em>'+(f.hull<40?'操控受損':f.holding?'定點觀測':modeLabel[f.mode])
+  $('mode').innerHTML='<em></em>'+(f.hull<40?'操控受損':f.holding?'定點觀測':free?'自由航行':f.mode==='warp'?'曲率場':f.field?'場推進 · 科幻':manual?'重力配平':modeLabel[f.mode])
   $('route').hidden=f.mode=='manual'
   $('pilot').classList.toggle('on',f.mode=='auto')
   $('pilot').querySelector('span').textContent=f.mode=='auto'?'取消自駕':'自動駕駛'
@@ -247,7 +277,7 @@ async function init(){
    let zone=r<.15?'日冕附近':r<2?'內太陽系':r<3.4?'主帶日距':r<30?'外太陽系':r<50?'古柏帶日距':r<90?'散射盤日距':r<122?'日鞘':r<2000?'星際介質':'假想奧爾特雲'
    let e=f.environment
    let conditions=e?'<br>'+e.b.name+' · '+e.kind+(e.rho?'<br>氣壓 '+e.pressure.toPrecision(3)+' kPa<br>密度 '+e.rho.toPrecision(3)+' kg/m³<br>風速 '+fmt(e.wind,1)+' m/s':'')+'<br>熱防護 '+fmt(f.shield*100)+'%':''
-   if(f.ring)conditions+='<br>距環面 '+range(Math.abs(f.ring.height))+' · 相對密度 '+fmt(f.ring.density*100)+'%'
+   if(f.ring)conditions+='<br>距環面 '+range(Math.abs(f.ring.height))+' · 相對密度 '+fmt(f.ring.density*100)+'%<br>相對環冰 '+speed(f.ring.relative.length())
    $('sensor').innerHTML='<b>環境感測 · 模型估算</b><br>橙線 太陽風　藍線 磁場<br>'+zone+'  /  '+fmt(r,3)+' AU<br>日照 '+(1361/r**2).toPrecision(3)+' W/m²<br>太陽風質子 '+(r<90?(5/r**2).toPrecision(3)+' cm⁻³':'—')+'<br>行星偶極場 '+mag+'<br>塵埃與氣體 · '+(r>122?'星際':'行星際')+'<br>'+new Date(f.time).toISOString().slice(0,19).replace('T',' ')+' UTC'+conditions
   }
  }

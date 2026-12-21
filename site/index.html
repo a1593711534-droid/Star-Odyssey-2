@@ -36,14 +36,28 @@
  <div id="contacts" role="group" aria-label="附近天體"></div>
  <button id="pin" aria-label="對準目標" title="對準目標  T"><svg viewBox="0 0 48 48"><path d="M6 18V9h9M33 9h9v9M42 30v9h-9m-18 0H6v-9"/><path class="diamond" d="M24 17l7 7-7 7-7-7Z"/></svg></button>
  <div id="aim"><i></i></div>
+ <div id="velocity" hidden aria-label="實際移動方向">
+  <svg viewBox="-22 -16 44 32"><circle r="7"/><path d="M-20 0h13M7 0h13M0-7v-8"/></svg>
+  <i></i>
+ </div>
  <section id="sensor" hidden></section>
  <div id="route" hidden><strong></strong><span></span><div><b></b></div></div>
+ <div id="warning" role="alert" hidden></div>
  <div id="message" role="status"></div>
  <footer>
   <div id="drive">
    <div class="label"><i data-icon="speed"></i>相對速度 <span id="frame"></span></div>
    <button id="dial" title="選擇精確速度"><span>0</span> <small>km/h</small><i data-icon="down"></i></button>
    <div id="command"></div>
+   <div id="stopping" hidden></div>
+   <div id="thrustPad" hidden aria-label="慣性飛行推進器">
+    <button data-key="KeyW" aria-label="向前推進">前進<small>W</small></button>
+    <button data-key="KeyI" aria-label="向上推進">上移<small>I</small></button>
+    <button data-key="KeyS" aria-label="反向推進">後退<small>S</small></button>
+    <button data-key="KeyZ" aria-label="向左推進">左移<small>Z</small></button>
+    <button data-key="KeyK" aria-label="向下推進">下移<small>K</small></button>
+    <button data-key="KeyX" aria-label="向右推進">右移<small>X</small></button>
+   </div>
    <div class="ticks"><input type="range" id="throttle" aria-label="調節速度" min="0" max="13" step=".01" value="0"></div>
    <div class="presets"><button data-g="0">0</button><button data-g="5">1,000 km/s</button><button data-g="9">1c</button><button data-g="13">5c</button></div>
    <div id="gears" hidden><form id="exact">
@@ -57,7 +71,10 @@
    <button id="pilot" class="glass"><i data-icon="pilot"></i><span>自動駕駛</span><kbd>P</kbd></button>
    <button id="warp" class="gold"><i data-icon="warp"></i><span>星際穿梭</span><kbd>J</kbd></button>
   </div>
-  <div id="status"><div class="label"><i data-icon="shield"></i>船體完整度 <b>100%</b></div><div id="health"></div><div class="label" id="mode"><em></em>手動駕駛</div></div>
+  <div id="status">
+   <div id="drift" hidden></div>
+   <button id="assist" class="glass" title="切換輔助或慣性飛行  B" aria-pressed="false"><i></i><span>輔助駕駛</span><kbd>B</kbd></button>
+   <div class="label"><i data-icon="shield"></i>船體完整度 <b>100%</b></div><div id="health"></div><div class="label" id="mode"><em></em>手動駕駛</div></div>
  </footer>
 </div>
 <div id="atlas" class="overlay" hidden>
@@ -93,11 +110,17 @@
   <div class="instructions">
    <h3>從地球出發</h3>
    <p>打開星圖，選擇「月球」，選「近飛」和自駕上限，再按「自動駕駛」。上限為零時會待命，點左下角速度即可起航。目的地較遠時，可改用「星際穿梭」。靠近天體即可記錄探索成果，無須著陸。</p>
+   <h3>輔助駕駛與慣性飛行</h3>
+   <p>按 B 或點右下角的駕駛模式切換。白色準星是艦首，綠色飛行標記是實際移動方向。兩者分開代表正在側滑，偏角超過 90° 時會倒飛。綠色箭頭指向畫面外的航向。</p>
+   <p>輔助駕駛會配平重力，逐漸修正航向。起步時按一下 W，再按住 D，可以看到艦首與航向短暫分開。低速以 1 g 為推力上限，超過 1 km/s 的指令或航速啟用科幻場推進。</p>
+   <p>慣性飛行會解除定點，受到引力和大氣影響。按住 W／S 前推或反推，Z／X 左右平移，I／K 上下平移。鬆手關閉推進器，轉動艦首不會改變原本的動量。觸控請長按左下方向鍵。選定航速或按煞車會切回輔助駕駛。</p>
+   <p>煞停距離以當下按空白鍵估算，假設前方無障礙、外力已配平。高速場煞、穿梭中止與一般推進的減速能力不同。碰撞預警會按目前相對速度，直線推算未來 30 秒內已載入的固體天體。重力、轉向與加速可能改變結果，請提前煞車。</p>
    <h3>附近天體</h3>
    <p>藍色標記顯示距離艦艇最近的四個其他天體。圓圈標出視野內的位置，邊緣箭頭提示轉向。點標記鎖定後會出現金色目標框，按 T 對準後可手動加速，也可按 P 自駕或 J 穿梭。切換目標會解除原本的自駕並保留當下速度。小天體資料在背景分批載入。</p>
    <div class="keys">
     <div><kbd>拖曳</kbd>轉向 · 右鍵或艦橋內拖曳環視</div><div><kbd>滾輪</kbd>縮放或拉遠 · 雙指捏合</div>
-    <div><kbd>W S</kbd>點按調速 · 長按連續調整</div><div><kbd>A D</kbd>左右轉向 · 方向鍵調整航向</div>
+    <div><kbd>B</kbd>輔助／慣性飛行</div><div><kbd>Z X</kbd>慣性平移 · I / K 升降</div>
+    <div><kbd>W S</kbd>調速或前後推進</div><div><kbd>A D</kbd>左右轉向 · 方向鍵調整航向</div>
     <div><kbd>Shift</kbd>按住微調速度或轉向</div><div><kbd>V</kbd>顯示或隱藏附近天體</div>
     <div><kbd>Q E</kbd>滾轉</div><div><kbd>空白</kbd>煞車或中止導航</div>
     <div><kbd>M</kbd>星圖與探索紀錄</div><div><kbd>T</kbd>對準目標 · 點目標框</div>
@@ -107,7 +130,7 @@
    </div>
    <h3>速度與避障</h3>
    <p>低速每次調整 50 km/h，按住 Shift 時為 5 km/h。達 3,600 km/h 時顯示為 1 km/s，速度越高，調速幅度越大。點速度數字可輸入精確速度或選檔。1c 為每秒 299,792.458 公里。手動速度相對於最近抵達的參照天體，自動駕駛可調整巡航上限。超光速、曲率穿梭、護盾與聲音是科幻演繹。</p>
-   <p>手動飛行會撞擊天體，按煞車可中止推進。再次按自駕可保留當下航速並交回手動。艦橋內用方向鍵或切換外觀轉向，雙擊可回正。星環碎冰與塵埃為取樣。用感測器查看太陽風和磁場示意。星圖中有標示推估尺寸、近似軌道及未確認表面。</p>
+   <p>手動飛行會撞擊天體，按煞車會持續反推至停止。再次按自駕可保留當下航速並交回手動。艦橋內用方向鍵或切換外觀轉向，雙擊可回正。星環碎冰與塵埃為取樣。用感測器查看太陽風和磁場示意。星圖中有標示推估尺寸、近似軌道及未確認表面。</p>
    <p class="credits">天體資料來自 <a href="https://ssd.jpl.nasa.gov/" target="_blank" rel="noopener">NASA/JPL</a> 與 Astronomy Engine。表面貼圖來自 NASA VTAD 及 <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a>，後者依 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 轉檔縮放。<a href="https://github.com/a1593711534-droid/Star-Odyssey-2#readme" rel="noopener" target="_blank">資料來源與模型限制</a></p>
   </div>
  </div>

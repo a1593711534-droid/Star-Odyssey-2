@@ -78,6 +78,7 @@ function position(el,p,spot){
 export function nearby(sys,f,view,lock,notify){
  const $=s=>document.getElementById(s)
  const root=$('contacts'),toggle=$('radar'),pin=$('pin'),aim=$('aim')
+ const path=$('velocity')
  const buttons=new Map()
  let enabled=true,busy=false,worker,partial=false,rows=[],target,obstacles=[],paused=false
  let refresh=0,rescan=0,lastScan=null,lastTT=0,width=0,height=0
@@ -144,7 +145,7 @@ export function nearby(sys,f,view,lock,notify){
   }
   if(now>=refresh||w!==width||h!==height){
    width=w;height=h;refresh=now+240
-   obstacles=[...document.querySelectorAll('.brand,nav,#destination,#sensor,#route,#drive,#actions,#status,#gears,#message')].filter(el=>el.id!=='message'||el.style.opacity==='1').map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height)
+   obstacles=[...document.querySelectorAll('.brand,nav,#destination,#sensor,#route,#drive,#actions,#status,#gears,#warning,#message')].filter(el=>el.id!=='message'||el.style.opacity==='1').map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height)
    if(!root.hidden)update(now)
   }
   const blocked=obstacles.slice(),p=bearing(view.project(f.target),w,h)
@@ -154,6 +155,16 @@ export function nearby(sys,f,view,lock,notify){
   aim.hidden=forward.away||f.mode!=='manual'||!f.hull||(!p.away&&Math.hypot(p.x-forward.x,p.y-forward.y)<21)
   if(!aim.hidden){
    aim.style.left=forward.x+'px';aim.style.top=forward.y+'px'
+  }
+  path.hidden=!f.hull||f.speed<.000001||f.mode==='warp'
+  if(!path.hidden){
+   const pt=bearing(view.project(null,true),w,h)
+   // Only shift edge arrows. The flight path vector must remain exact in view.
+   const spot=pt.away?place(pt,w,h,52,blocked,true):pt
+   path.style.left=spot.x+'px';path.style.top=spot.y+'px'
+   path.classList.toggle('away',pt.away)
+   path.style.setProperty('--turn',pt.angle+'rad')
+   if(!pt.away)blocked.push({left:pt.x-19,right:pt.x+19,top:pt.y-14,bottom:pt.y+14})
   }
   if(root.hidden)return
   const size=w<=720||h<520?110:136

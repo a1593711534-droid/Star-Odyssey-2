@@ -164,13 +164,40 @@ for s in [-1,1]:
  for y in (-81,-53,-27,-1):
   tube(s*18,y,21,3.2,18,'alloy',12)
   tube(s*18,y+2,21,3.5,3,'brass',12)
+# Propellant feed collars and forward/lateral attitude-control packs
+for s in (-1,1):
+ for y in (106,124):
+  x=(22 if y==106 else 19)*s
+  for z in (-2.6,2.6):
+   rod((x,y,z),(x+5*s,y,z),1.9,'alloy',16,2.3)
+   rod((x+5*s,y,z),(x+5.18*s,y,z),1.51,'carbon',16)
+   rod((x+5.18*s,y,z),(x+5.21*s,y,z),.78,'screen',16)
+ for x in [s*8.7,s*14.1]:
+  tube(x,123,-4,3.35,14,'midnight',20,2.7)
+  tube(x,137,-4,2.75,.38,'alloy',20)
+  tube(x,137.38,-4,2.2,.12,'carbon',20)
+ for y in (-121,-63,-7):
+  for z in (-1,1):
+   for dx in (-2.3,2.3):
+    x=s*(47+dx)
+    rod((x,y,z*17),(x,y,z*23),2.2,'midnight',16,1.62)
+    rod((x,y,z*23),(x,y,z*23.2),1.3,'brass',16)
+    rod((x,y,z*23.2),(x,y,z*23.32),1.1,'carbon',16)
+ for x in (9,14):
+  for k in range(3):
+   tube(s*x,-137.2,-7+k*7,1.32,1.3,'carbon',12)
+   tube(s*x,-137.4,-7+k*7,.63,.3,'screen',12)
+ for i in range(16):
+  t=2*pi*i/16
+  tube(s*47+13.76*cos(t),-149.94,13.76*sin(t),.76,1.16,'alloy',8)
+  tube(s*47+13.76*cos(t),-150,13.76*sin(t),.31,.13,'lamp',8)
 export('Odyssey')
 # Command deck. Eye point at (0,0,0), 24 m wide, 19 m deep with an 8 m clear height.
 box(0,-.5,-2.88,24,19,.4,'carbon')
 box(0,-.5,5.36,24,19,.36,'midnight')
 box(0,-9.92,1.1,24,.32,8,'navy')
-box(0,8.84,-2.1,24,.4,1.2,'navy')
-box(0,8.87,4.53,24,.42,1.4,'midnight')
+box(0,8.84,-2.37,24,.4,.83,'navy')
+box(0,8.87,4.93,24,.42,.8,'midnight')
 for i in range(-5,6):
  for j in range(8):
   stripe(i*2,-8.5+j*2.27,-2.65,1.96,2.22,.13,'alloy' if abs(i)>3 else 'navy')
@@ -183,7 +210,7 @@ for s in (-1,1):
  for x,lean in [(5.8,-1.35),(10.9,-1.4)]:
   for shift,r,m,y in [(0,.29,'midnight',8.44),(.28,.13,'alloy',8.49),(-.26,.056,'ash',8.39),(.18,.032,'screen',8.13)]:
    rod((s*(x+shift),y,-2.3),(s*(x+lean+shift),y,4.6),r,m,8)
- for z in [-1.6,3.76]:
+ for z in [-1.95,4.52]:
   box(s*5.9,8.42,z,11.85,.55,.4,'carbon')
   stripe(s*5.9,8.11,z,11.85,.08,.08,'alloy')
   stripe(s*5.9,8.03,z+.1,11.65,.04,.034,'screen')
@@ -203,8 +230,11 @@ for s in (-1,1):
   box(x,y+.27,-.55,2.97,.25,.86,'carbon',.055)
   for i in (-1,0,1):
    stripe(x+i*.94,y+.125,-.56,.87,.026,.65,'canopy')
-   for k in range(5):
-    stripe(x+i*.94-.13,y+.09,-.79+k*.11,.28+random.random()*.31,.01,.025,'signal' if k==4 and i==0 else 'screen')
+   for side in (-1,1):
+    stripe(x+i*.94+side*.449,y+.079,-.56,.012,.034,.695,'alloy')
+   stripe(x+i*.94,y+.075,-.91,.8,.032,.019,'teal')
+   for k in range(3):
+    stripe(x+i*.94-.38+k*.058,y+.08,-.2,.036,.034,.014,'green' if k==1 else 'screen')
   for i in range(14):
    stripe(x-1.32+i*.2,y-.47,-.745,.13,.21,.1,'ochre' if i in (2,8) else 'carbon')
    stripe(x-1.32+i*.2,y-.61,-.71,.09,.04,.04,'lamp' if i%3==0 else 'screen')
@@ -216,7 +246,17 @@ for s in (-1,1):
   box(x,y-.575,-.39,.7,.43,.47,'pad',.09)
   box(x,y-.7,-.98,.8,.17,.87,'midnight',.07)
   stripe(x,y-.8,-.64,.45,.055,.035,'screen')
+  # Reclining seat pan, bolsters, harness tracks and head restraint
+  box(x,y-.29,-.93,.86,.24,1.24,'pad',.09)
+  box(x,y-.805,-1.15,.44,.11,.45,'carbon',.032)
+  for j in range(6):
+   stripe(x,y-.869,-1.27+j*.054,.35,.03,.019,'alloy')
   for a in [-1,1]:
+   rod((x+a*.49,y-.58,-1.72),(x+a*.41,y-.67,-.51),.074,'carbon',10,.045)
+   rod((x+a*.37,y-.58,-.78),(x+a*.27,y-.64,-.18),.053,'ash',10)
+   box(x+a*.31,y-.814,-.975,.068,.053,.58,'alloy')
+   box(x+a*.33,y-.47,-.42,.11,.36,.37,'pad',.049)
+   stripe(x+a*.31,y-.854,-.8,.04,.03,.15,'signal' if a==1 else 'screen')
    rod((x+a*.53,y-.42,-1.72),(x+a*.53,y+.34,-1.27),.064,'ash',8)
    box(x+a*.53,y,-1.33,.18,.91,.16,'pad',.04)
  for j in range(5):rod((s*5.4,-8+j*2,-2.64),(s*5.4,-8+j*2,-1.57),.04,'ash')
@@ -242,6 +282,57 @@ rod((0,-5,-2.62),(0,-5,-1.36),1.12,'carbon',32,1.55)
 rod((0,-5,-1.35),(0,-5,-1.26),1.45,'screen',32)
 box(0,-9.6,.4,4,.31,5.7,'carbon',.05)
 for s in (-1,1):box(s*.96,-9.36,.4,1.87,.18,5.4,'alloy',.05)
+# Raised command dais and split access stairs
+box(0,-1,-2.125,4.94,6.5,.91,'midnight',.14)
+for i in range(5):
+ box(0,-4.5-i*.28,-2.6+.105*(5-i),3.48,.33,.21*(5-i),'alloy',.034)
+ stripe(0,-4.67-i*.28,-2.65+.21*(5-i),3.15,.021,.024,'screen')
+for s in (-1,1):
+ stripe(s*2.21,-1,-1.649,.045,6.3,.022,'lamp')
+ for y in (-3.9,-2.3,-.6,1.18):
+  rod((s*2.4,y,-1.7),(s*2.4,y,-.73),.045,'alloy',10)
+ rod((s*2.4,-3.95,-.73),(s*2.4,1.2,-.73),.058,'carbon',12)
+ # Hinged command display guards, detented selectors and backlit legends
+ for j in range(5):
+  x=s*(1.33+j*.105)
+  box(x,2,-1.005,.079,.212,.14,'carbon',.012)
+  stripe(x,1.94,-.93,.048,.062,.016,'lamp' if j==0 else 'screen')
+ for z in (-1.06,-.58):
+  stripe(s*.73,2.315,z,1.45,.04,.025,'carbon')
+ for x in (.1,.64,1.2,1.39):
+  tube(s*x,2.286,-.58,.016,.034,'brass',10)
+ # Recessed overhead truss, grab rails, paired service panels and heat vents
+ for j in range(5):
+  x=s*(1.1+j*2.18)
+  box(x,7.9,4.98,2.14,1.26,1.05,'midnight',.14)
+  box(x,7.22,4.99,2.04,.143,.85,'carbon',.04)
+  box(x,7.155,4.98,1.91,.09,.72,'navy',.05)
+  stripe(x,7.089,4.705,1.73,.05,.032,'screen' if j%2 else 'lamp')
+  for i in range(11):
+   stripe(x+s*(-.58+i*.115),7.072,5.08,.068,.06,.25,'carbon')
+  for a in (-.84,.84):
+   tube(x+a,7.026,5.06,.042,.13,'ash',10)
+   tube(x+a,7.008,5.06,.024,.035,'carbon',10)
+  rod((x-.91,7.1,4.5),(x+.91,7.1,4.5),.046,'alloy',12)
+ # Articulated forward window corners and ceramic rib reinforcement
+ for x in (5.8,10.9):
+  for z in (-1.48,1.54,4.06):
+   cx=s*(x-(z+2.3)*.195)
+   box(cx,8.15,z,.71,.52,.4,'navy',.064)
+   for i in (-1,1):tube(cx+i*.22,7.85,z,.061,.08,'ash',12)
+  rod((s*(x-.15),8.15,-1.81),(s*(x-1.18),8.15,3.95),.06,'brass',10)
+  rod((s*(x-1.04),8.29,3.08),(s*(x-2.4),8.29,4.51),.158,'midnight',8)
+  rod((s*(x-1.22),8.11,3.14),(s*(x-2.41),8.11,4.39),.026,'screen',8)
+  rod((s*(x-.32),8.12,-.91),(s*(x-1.29),8.12,-1.92),.146,'alloy',8)
+ for y in (1,4.42,7.3):
+  box(s*5.1,y,4.88,.64,.23,.83,'navy',.06)
+  rod((s*4.7,y,4.48),(s*7.9,y,4.48),.083,'alloy')
+  rod((s*4.98,y,4.46),(s*7.61,y,4.46),.089,'lamp')
+ # Port and starboard eye-level stations
+ for i in range(3):
+  x=s*(3.08+i*.43)
+  box(x,4.48,-.013,.34,.18,.15,'carbon',.02)
+  stripe(x,4.374,-.015,.21,.024,.025,'lamp' if i==1 else 'screen')
 export('Cockpit')
 if '--ship-only' in __import__('sys').argv:
  raise SystemExit(0)

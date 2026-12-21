@@ -18,6 +18,7 @@ const regionText={
 }
 function desc(b){
  if(b.region)return regionText[b.id]
+ if(b.shape)return 'JPL 三軸橢球 · 表面紋理為'+(b.map?'合成圖。':'示意。')
  if(!b.map)return '表面未採用實測圖，形狀與紋理為示意。'
  if(b.id==='Earth')return b.dem?'Blue Marble 地形 · 取樣 0.125°，高程範圍 0 至 6.4 km。':'地球測高未載入，使用平均半徑。'
  if(b.id==='Moon')return b.dem?'LOLA 測高網格 · 水平取樣 0.125°，高程量化 100 m。':'月面測高未載入，使用平均半徑。'
@@ -164,7 +165,7 @@ export function atlas(sys,f,visits,fly,notify){
   h.textContent=name;sub.textContent=b.kind;h.append(sub);div.append(h)
   function p(str){let el=document.createElement('p');el.textContent=str;div.append(el)}
   p((fluid(b)?b.id==='Sun'?'距光球 ':'距雲頂 ':b.region?'距航點 ':'距表面 ')+range(dist)+'　·　光行時 '+duration(dist/C))
-  if(b.r)p((b.rUnknown&&!b.estimate?'半徑未確認，使用 1 km 代理':(b.estimate?'估計':'')+'半徑 '+range(b.r))+(b.per?'　·　公轉 '+(b.per>800?fmt(b.per/365.25,2)+' 年':fmt(b.per,3)+' 天'):''))
+  if(b.r)p((b.rUnknown&&!b.estimate?'半徑未確認，使用 1 km 代理':(b.sizeSource?b.sizeSource+' ':'')+(b.estimate?'估計':'')+'半徑 '+range(b.r))+(b.per?'　·　公轉 '+(b.per>800?fmt(b.per/365.25,2)+' 年':fmt(b.per,3)+' 天'):''))
   p((b.method||'示意航點')+'　·　'+desc(b))
   requestAnimationFrame(draw)
  }

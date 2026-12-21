@@ -20,8 +20,8 @@ tap('KeyW');tap('KeyW')
 near(f.command*3600,100)
 tap('KeyS');near(f.command*3600,50)
 ctl.change('ShiftLeft',true);tap('KeyW');near(f.command*3600,55)
-ctl.clear();f.tick(.6);near(f.speed*3600,55)
-f.brake();f.tick(.5)
+ctl.clear();f.tick(.6);near(f.speed,.00980665*.6);f.tick(1);near(f.speed*3600,55)
+f.brake();f.tick(.5);near(f.speed,55/3600-.00980665*.5);f.tick(1.1)
 ctl.change('KeyW',true)
 for(now=0;now<320;now+=10){ctl.change('KeyW',true);ctl.tick()}
 near(f.command*3600,50)
@@ -52,7 +52,7 @@ function steer(fps,code,fine=false){
  return {held,angle,command}
 }
 const sample=steer(60,'KeyD')
-assert.ok(sample.held>24&&sample.held<25&&sample.angle-sample.held<2.2)
+assert.ok(sample.held>7.5&&sample.held<7.7&&sample.angle-sample.held<2.2)
 for(const fps of [10,30,60,144]){
  const left=steer(fps,'KeyA'),fine=steer(fps,'KeyD',true)
  near(left.held,-sample.held);near(left.angle,-sample.angle,1e-5)
@@ -134,7 +134,7 @@ const selected=sys.addMinor(result.rows[0])
 assert.equal(sys.bodies.length,before+1)
 f.select(selected);f.aim()
 assert.equal(f.mode,'manual')
-f.set(0);f.tick(1);f.start('auto');tap('KeyW');f.tick(2);near(f.speed*3600,50)
+f.set(0);f.tick(1);f.start('auto');tap('KeyW');f.tick(3);near(f.speed*3600,50)
 f.brake();f.tick(1);f.start('warp')
 for(let i=0;i<150&&f.mode==='warp';i++)f.tick(.1)
 assert.equal(f.ref,selected);assert.equal(f.hull,100)

@@ -64,7 +64,12 @@ export function soundtrack(){
  function fx(name){
   if(!active)return
   let t=ctx.currentTime
-  if(name==='blocked'||name==='depth'){
+  if(name==='inertial'||name==='assist'){
+   const free=name==='inertial'
+   tone(free?740:370,t,.19,.055,.012,'sine')
+   tone(free?370:740,t+.095,.34,.048,.012,'sine')
+   wash(950,.72,.6,.11,190)
+  }else if(name==='warning'||name==='blocked'||name==='depth'){
    for(let i=0;i<3;i++)tone(390,t+i*.2,.15,.15,.014,'triangle',286)
   }else if(name=='warp'){
    tone(43,t,3.8,.28,1.82,'sine',720)
@@ -93,13 +98,14 @@ export function soundtrack(){
   let env=f.environment,windLevel=env?.buffet||0
   wind.frequency.setTargetAtTime(240+windLevel*1600,t,.24)
   stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield,t,.18)
-  let strain=clamp(Math.log10(1+Math.abs(f.thrust))/5)
+  let strain=f.mode==='manual'?clamp(f.effort.length()):clamp(Math.log10(1+Math.abs(f.thrust))/5)
+  if(f.free)power=strain*.5
   engine.vol.gain.setTargetAtTime(.023+strain*.072+f.shield*.018,t,.1)
   engine.osc.frequency.setTargetAtTime(34+power*32+f.warp*26,t,.19)
   drive.osc.frequency.setTargetAtTime(67.6+power*64+f.warp*58,t,.27)
   drive.vol.gain.setTargetAtTime(.007+.056*power,t,.18)
-  air.frequency.setTargetAtTime(115+power*420+f.warp*1100,t,.16)
-  rumble.gain.setTargetAtTime(.045+power*.08+f.warp*.18,t,.14)
+  air.frequency.setTargetAtTime(115+power*420+f.warp*1100+strain*360,t,.16)
+  rumble.gain.setTargetAtTime(.045+power*.08+f.warp*.18+strain*.16,t,.14)
   if(t+.14<next)return
   let chords=[[38,45,52,57,64],[34,41,50,57,60],[41,48,53,57,64],[36,43,50,55,62],[38,45,53,60,65],[31,38,46,53,62],[34,41,48,53,60],[36,43,50,52,57]]
   let chord=chords[(bar+(env?.solar?3:env?.rho?1:0))%8],at=Math.max(t+.06,next)

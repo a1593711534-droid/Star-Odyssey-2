@@ -1,6 +1,7 @@
+import {authority,gravity,correct,profile,G0} from './drive.js'
 import {Quaternion,Matrix4} from 'three'
 import {V,C,up,clamp,smooth,minus} from './system.js'
-import {altitude,radius,fluid,sample,targetHeight,ringZone} from './environment.js'
+import {axes,radius,fluid,sample,targetHeight,ringZone,halfDepth,ringMotion} from './environment.js'
 export const gears=[0,500/3600,1,10,100,1000,.01*C,.1*C,.5*C,C,2*C,3*C,4*C,5*C]
 export function throttle(g){
  let n=Math.floor(g),p=g-n
@@ -39,16 +40,19 @@ const zones=[
  [0,26,-58,14,'艦橋'],[0,-26,20,11,'腹艙'],
  ...[-1,1].flatMap(s=>[[s*47,0,128,22,'主推進器'],[s*47,0,93,22,'引擎艙'],[s*47,0,55,21,'引擎艙'],[s*47,0,17,17,'散熱段'],[s*58,0,-18,10,'散熱翼']])
 ].map(([x,y,z,r,part])=>({offset:V(x,y,z).multiplyScalar(.001),r:r*.001,part}))
-const rampTime=delta=>clamp(.49+Math.log10(1+delta)*.6,.55,4.5)
+const envelopeOf=b=>b.shape?Math.max(...b.shape):b.dem?b.r+(b.id==='Moon'?11:6.4):b.id==='s136108'?1.54*b.r:b.r
 export function flight(sys,event=()=>{},epoch=Date.now()){
  const rings=sys.ringBodies||sys.bodies.filter(b=>b.rings)
+ const sources=sys.bodies.filter(b=>b.gm),effort=V(),pending=[],relative=V(),origin=V()
+ let bodyCount=sys.bodies.length
+ let free=false,coast=false,align=null,limit=G0,gravityLevel=0,capture=false
  let target=sys.lookup.Earth,ref=target,time=epoch
  let pos=overlook(target).multiplyScalar(target.r*2.76).add(target.p)
  const att=look(minus(target.p,pos)),movement=V(0,0,-1),impact=V(),offset=V(),carry=V()
  let mode='manual',phase='',gear=0,vel=0,ramp=null,command=0,accel=0
  let elapsed=0,trip=0,stage=0,total=0,overdrive=0,progress=0,goal=V(),setting='wide'
  let shock=0,bank=0,hull=100,part='',cooldown=0,local=null,ring=null,shield=0
- let detour=null,stalls=0,lastLeg=Infinity,stuck=0,turn=0,emergency=false
+ let detour=null,stalls=0,lastLeg=Infinity,stuck=0,turn=0
  let fixedHeight=null,nearLook=false,holding=null,gate=false,iceDelay=0
  function compose(v){
   if(nearLook&&target.r){
@@ -60,57 +64,88 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  compose(minus(target.p,pos))
  movement.applyQuaternion(att)
- function burn(to,dt=rampTime(Math.abs(vel-to))){
-  command=to
-  if(Math.abs(vel-to)<1e-12){ramp=null;return}
-  ramp={from:vel,to,dt,age:0}
- }
- function engine(dt){
-  if(!ramp)return
-  if(ramp.trim){
-   vel+=(ramp.to-vel)*(1-Math.exp(-dt/.085))
-   if(Math.abs(ramp.to-vel)<ramp.tolerance){vel=ramp.to;ramp=null}
-   return
-  }
-  ramp.age+=dt
-  vel=ramp.from+(ramp.to-ramp.from)*smooth(ramp.age/ramp.dt)
-  if(ramp.age>=ramp.dt){vel=ramp.to;ramp=null}
- }
  function release(){
   mode='manual';phase='';detour=null;overdrive=stage=0
-  ramp=null;command=vel;emergency=false
+  ramp=null;command=vel;align=null;coast=true;limit=authority(vel,hull<40)
  }
  function brake(){
-  let collapse=mode==='warp'&&overdrive>0
-  release();gear=0;emergency=true
-  burn(0,collapse?.52:.4);event('brake')
+  if(mode==='manual'&&!free&&!command&&!coast&&vel>0)return
+  const collapse=mode==='warp'
+  release();gear=command=0;coast=false;free=false;pending.length=0
+  if(collapse&&vel>0)ramp={from:vel,age:0,dt:.52}
+  event('brake')
+ }
+ function inertial(value){
+  if(!hull||mode!=='manual'||ramp||value===free)return
+  free=value;holding=null;coast=true;pending.length=0
+  gear=gearFor(vel);command=vel;limit=authority(vel,hull<40)
+  event(free?'inertial':'assist')
+ }
+ function push(x,y,z,dt){
+  if(!free||!hull||!(dt>0))return
+  pending.push({force:V(x,y,-z).clampLength(0,1),dt})
  }
  function set(n,input){
   if(!hull||!Number.isFinite(n))return
   if(mode==='warp')brake()
+  if(free)inertial(false)
   if(n>0)holding=null
-  gear=clamp(n,0,13);emergency=false
-  const to=throttle(gear)
-  if(input&&(!ramp||ramp.trim)&&Math.abs(vel-command)<=Math.max(.15,Math.abs(to-command)*8)){
-   // A stream of small corrections tracks a moving setpoint, without resetting
-   // the normal multi-second acceleration ramp on every animation frame.
-   command=to
-   ramp={trim:true,to,dt:.4,age:0,tolerance:Math.max(1e-7,Math.abs(vel-to)*.003)}
-  }else if(input&&ramp&&!ramp.trim&&Math.sign(ramp.to-vel)===Math.sign(to-vel)){
-   // Preserve the elapsed preset burn while trimming it. Starting from rest
-   // on every repeated key would nearly stall a multi-second acceleration.
-   if(ramp.dt-ramp.age>.12){
-    const t=smooth(ramp.age/ramp.dt)
-    ramp.from=(vel-to*t)/(1-t)
-    ramp.to=command=to
-   }else burn(to,.2)
-  }else burn(to)
+  gear=clamp(n,0,13);coast=false;ramp=null
+  command=throttle(gear)
+  limit=authority(Math.max(vel,command),hull<40)
   if(input!=='hold'&&Math.abs(vel-command)>.01)event('engine',command>vel)
+ }
+ function collapseField(dt){
+  const before=vel
+  ramp.age+=dt;vel=ramp.from*(1-smooth(ramp.age/ramp.dt))
+  if(ramp.age>=ramp.dt){ramp=null;vel=0}
+  return (before+vel)*dt*.5
+ }
+ function poweredStep(dt){
+  if(align){
+   att.rotateTowards(align,dt*.21)
+   if(att.angleTo(align)<1e-6)align=null
+  }
+  if(ramp){advance(movement,collapseField(dt),false);return}
+  const v=movement.clone().multiplyScalar(vel),initial=v.clone()
+  let travel
+  if(free){
+   // A tap between frames still contributes its actual impulse.
+   const input=V()
+   for(let left=dt;left>1e-10&&pending.length;){
+    const p=pending[0],span=Math.min(left,p.dt)
+    input.addScaledVector(p.force,span/dt)
+    p.dt-=span;left-=span
+    if(p.dt<1e-10)pending.shift()
+   }
+   effort.copy(input)
+   const a=gravity(sources,pos,ref)
+   gravityLevel=a.length()
+   a.addScaledVector(input.applyQuaternion(att),authority(0,hull<40))
+   v.addScaledVector(a,dt).clampLength(0,C*5)
+   travel=initial.add(v).multiplyScalar(.5*dt)
+   command=vel=v.length();gear=gearFor(vel)
+  }else{
+   const requested=coast?v.clone():V(0,0,-command).applyQuaternion(att)
+   if(Math.abs(vel-command)<1e-10)limit=authority(vel,hull<40)
+   travel=correct(v,requested,limit,dt)
+   effort.copy(v).sub(initial).divideScalar(dt*limit).applyQuaternion(att.clone().invert())
+   vel=v.length()
+  }
+  if(local?.rho>1e-7&&vel>0){
+   const drag=1/(1+Math.min(120,local.rho*vel*.11)*dt)
+   v.multiplyScalar(drag).addScaledVector(local.flow,local.buffet*dt*.035*Math.sin(time*.006)*vel)
+   vel=v.length()
+   travel.multiplyScalar((1+drag)*.5)
+  }
+  if(vel>0)movement.copy(v).divideScalar(vel)
+  const distance=travel.length()
+  if(distance>0)advance(travel.divideScalar(distance),distance,false)
  }
  function select(b,choice='wide'){
   if(mode==='warp')brake()
   else if(mode==='auto')release()
-  target=b;setting=choice
+  target=b;setting=choice;align=null
  }
  function endpoint(){
   if(target.region)return target.p.clone()
@@ -127,23 +162,52 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(mode==='warp'){brake();return}
   if(target.region&&pos.distanceTo(target.p)<.001){event('arrive',target);return}
   holding=null;mode=kind;elapsed=progress=overdrive=stage=stalls=stuck=0
-  emergency=false;detour=null;lastLeg=Infinity
+  free=false;pending.length=0;align=null;ramp=null;detour=null;lastLeg=Infinity
+  command=throttle(gear);limit=authority(Math.max(vel,command),hull<40)
   nearLook=setting==='near'||(typeof setting==='number'&&setting<target.r*.2)
   fixedHeight=targetHeight(target,setting)
   goal=overlook(target)
   if(target===ref&&nearLook&&!target.region)goal=minus(pos,target.p).normalize()
-  gate=!!target.dem&&fixedHeight<18&&pos.distanceTo(target.p)>target.r+21
+  gate=!!(target.shape||target.dem)&&fixedHeight<envelopeOf(target)-target.r+8&&pos.distanceTo(target.p)>envelopeOf(target)+10
   trip=pos.distanceTo(endpoint())
   total=kind==='warp'?5.4+clamp(Math.log10(trip/1e7),0,3)*.6:0
   phase=kind==='warp'?'曲率場充能':gear?'航向校準':'待命 · 請選巡航速度'
-  if(kind==='warp')burn(0,1.5)
-  else if(command!==throttle(gear))burn(throttle(gear))
+  capture=kind==='auto'&&vel>0&&movement.dot(minus(endpoint(),pos).normalize())<.99999
+  if(kind==='warp')ramp={from:vel,dt:1.5,age:0}
   event(kind,target)
  }
  function rotate(dx,dy,roll=0){
   if(mode!=='manual'||!hull)return
+  align=null;coast=false
   att.multiply(new Quaternion().setFromAxisAngle(up,-dx)).multiply(new Quaternion().setFromAxisAngle(right,dy)).multiply(new Quaternion().setFromAxisAngle(back,roll)).normalize()
   bank=clamp(bank-dx*.8,-.34,.34)
+ }
+ function drag(dx,dy){
+  if(mode!=='manual'||!hull)return
+  coast=false
+  align=(align||att.clone()).multiply(new Quaternion().setFromAxisAngle(up,-dx)).multiply(new Quaternion().setFromAxisAngle(right,dy)).normalize()
+ }
+ // Motion is relative to the translating ship frame. Only extrapolate
+ // nearby crossings for a few seconds, replan from fresh ephemerides each tick.
+ function closing(b,direction,speed){
+  relative.copy(direction).multiplyScalar(speed)
+  if(b!==ref&&ref.velocity&&b.velocity)relative.add(ref.velocity).sub(b.velocity)
+  return relative.length()
+ }
+ function hazard(){
+  if(mode!=='manual'||!hull)return null
+  let seconds=30,found=null
+  for(const b of sys.bodies){
+   if(!b.r||fluid(b))continue
+   if(pos.distanceToSquared(b.p)>(envelopeOf(b)+.2+(vel+250)*seconds)**2)continue
+   const speed=closing(b,movement,vel)
+   if(speed<1e-6)continue
+   const hit=hitTest(b,relative.divideScalar(speed),speed*seconds,false)
+   if(hit&&hit.first/speed<seconds){
+    seconds=hit.first/speed;found={b,seconds,part:hit.part}
+   }
+  }
+  return found
  }
  function steer(end,dt){
   let dir=minus(end,pos),len=dir.length()
@@ -152,9 +216,16 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   for(let b of sys.bodies){
    if(!b.r)continue
    let rings=b.rings&&target.id!=='cassini'&&target.parent!==b
-   let r=rings?b.rings[1]*1.04:b.r*1.12+.27
-   if(b===target&&fixedHeight<r-b.r)r=gate?b.r+14:radius(b,goal)+fixedHeight*.87
+   let r=rings?b.rings[1]*1.04:envelopeOf(b)*1.12+.27
+   if(b===target&&fixedHeight<r-b.r)r=gate?envelopeOf(b)+3:radius(b,goal)+fixedHeight*.87
    let hit=intersect(pos,dir,len,b.p,r)
+   if(mode==='auto'&&vel>.0001&&b!==target&&b!==ref&&pos.distanceToSquared(b.p)<(r+(vel+250)*12)**2){
+    const v=closing(b,dir,vel)
+    if(v>1e-8){
+     const travel=intersect(pos,relative.divideScalar(v),Math.min(12,len/vel)*v,b.p,r)
+     hit=Math.min(hit,travel*vel/v)
+    }
+   }
    if(hit<first){first=hit;ob=b;margin=r}
   }
   // Release the intermediate leg as soon as the direct corridor clears.
@@ -178,20 +249,37 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  function hitTest(b,dir,len,auto){
   let first=Infinity,part='',normal,delta=0
-  let envelope=b.dem?b.r+(b.id==='Moon'?11:6.4):b.id==='s136108'?1.54*b.r:b.r
+  let envelope=envelopeOf(b)
   if(intersect(pos,dir,len,b.p,envelope+.18)===Infinity)return null
   if(auto){
    // A guided radial descent is allowed inside the DEM's global safety envelope.
-   if(b===target&&b.dem&&!gate&&fixedHeight<18)envelope=radius(b,goal)
+   if(b===target&&(b.shape||b.dem)&&!gate)envelope=radius(b,goal)
    return {first:intersect(pos,dir,len,b.p,envelope+.18)}
   }
+  const ellipsoid=b.shape||b.id==='s136108'
+  const inverse=ellipsoid&&b.rotation.clone().invert()
   for(let zone of zones){
    let centre=pos.clone().add(zone.offset.clone().applyQuaternion(att))
    let t=intersect(centre,dir,len,b.p,envelope+zone.r)
    if(!Number.isFinite(t))continue
+   if(ellipsoid){
+    // Transform the ray into the body frame and intersect an ellipsoid
+    // expanded by the compartment radius along its three principal axes.
+    const radii=axes(b).multiplyScalar(b.r).addScalar(zone.r)
+    const p=minus(centre,b.p).applyQuaternion(inverse).divide(radii)
+    const ray=dir.clone().applyQuaternion(inverse).divide(radii)
+    const scale=ray.length()
+    t=intersect(p,ray.divideScalar(scale),len*scale,origin,1)/scale
+    if(t<first){
+     const point=p.addScaledVector(ray,t*scale)
+     delta=Math.max(0,1-point.length())*Math.max(...radii.toArray())+.0005
+     first=t;part=zone.part;normal=point.divide(radii).normalize().applyQuaternion(b.rotation)
+    }
+    continue
+   }
    const near=minus(centre,b.p),n=near.clone().addScaledVector(dir,t).normalize()
    let r=radius(b,n)+zone.r
-   if(b.dem||b.id==='s136108'){
+   if(b.dem){
     // Refine along the ray with the same body-fixed radius as the drawn surface.
     for(let i=0;i<5;i++){
      t=intersect(centre,dir,len,b.p,r)
@@ -206,6 +294,21 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    }
   }
   return normal?{first,part,normal,delta}:null
+ }
+ function iceContact(b,dir,len){
+  const d=dir.dot(b.axis),z=minus(pos,b.p).dot(b.axis)
+  if(Math.abs(z)>Math.abs(d)*len+.18)return
+  const vertical=b.axis.clone().applyQuaternion(att.clone().invert())
+  let entry=Infinity,section
+  for(const zone of zones){
+   const start=z+zone.offset.dot(vertical),h=zone.r+halfDepth(b)
+   const t=Math.abs(start)<=h?0:start*d<0?(Math.sign(start)*h-start)/d:Infinity
+   if(t>len||t>=entry)continue
+   const test=ringZone(b,pos.clone().addScaledVector(dir,t).add(zone.offset.clone().applyQuaternion(att)))
+   if(!test)continue
+   entry=t;section={zone:test,part:zone.part}
+  }
+  return section
  }
  function advance(dir,len,auto){
   if(len<=0)return
@@ -223,15 +326,12 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   }
   if(!auto&&iceDelay<=0){
    for(const b of rings){
-    const d=dir.dot(b.axis),z=minus(pos,b.p).dot(b.axis)
-    if(Math.abs(d)<1e-8||Math.abs(z)>first+.05)continue
-    const t=-z/d
-    if(t<0||t>first)continue
-    const zone=ringZone(b,pos.clone().addScaledVector(dir,t))
-    if(!zone)continue
-    iceDelay=.8;shield=1;shock=zone.density
-    if(zone.density>.2&&vel>1){
-     part='環帶防護';hull=Math.max(0,hull-Math.ceil(Math.min(12,Math.log1p(vel)*zone.density)))
+    const ice=iceContact(b,dir,first)
+    if(!ice)continue
+    const zone=ice.zone,speed=ringMotion(zone,ref,dir,vel).length()
+    iceDelay=1.6;shield=1;shock=zone.density*clamp(speed)
+    if(zone.density>.2&&speed>1){
+     part=ice.part+' · 環冰';hull=Math.max(0,hull-Math.ceil(Math.min(12,Math.log1p(speed)*zone.density)))
      event('hit',b)
     }else event('ice',b)
    }
@@ -243,10 +343,10 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    if(++stalls>4){brake();event('blocked',ob)}
    return
   }
-  ref=ob;carry.set(0,0,0)
+  ref=ob;carry.set(0,0,0);align=null;holding=null;pending.length=0
   if(!contact){
    const out=minus(pos,ob.p).normalize()
-   release();gear=vel=command=0;att.copy(look(out));movement.copy(out)
+   release();free=false;gear=vel=command=0;att.copy(look(out));movement.copy(out)
    impact.copy(out).multiplyScalar(2);shield=1
    event('depth',ob);return
   }
@@ -257,7 +357,12 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   const bounce=ob.id==='Earth'?.15:ob.id==='Moon'?.36:.25
   impact.copy(dir).addScaledVector(normal,(1+bounce)*vn).multiplyScalar(Math.min(vel,2))
   turn=(vn*.4+.05)*Math.sign(normal.dot(right)||1)
-  gear=vel=command=0;ramp=null
+  gear=vel=command=0;ramp=null;coast=false
+  if(free){
+   vel=command=impact.length()
+   if(vel>0)movement.copy(impact).normalize()
+   gear=gearFor(vel);impact.set(0,0,0)
+  }
   if(cooldown<=0){
    part=contact.part;shock=clamp(.2+energy);cooldown=.55
    hull=Math.max(0,hull-Math.ceil(Math.min(39,Math.log1p(energy*12)*4.7*(part==='艦橋'?1.25:1))))
@@ -284,7 +389,9 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    let d=b.p.distanceTo(pos)
    if(b.rings&&d<b.rings[1]+5&&d>b.rings[0]-5){
     const zone=ringZone(b,pos)
-    if(zone&&Math.abs(zone.height)<5)ring=zone
+    if(zone&&Math.abs(zone.height)<5){
+     ring=zone;ring.relative=ringMotion(zone,ref,movement,vel)
+    }
    }
    let h=d-b.r
    if(h<best&&h<Math.max(b.r*.15,100)){best=h;close=b}
@@ -299,31 +406,22 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    pos.addScaledVector(impact,dt);impact.multiplyScalar(Math.exp(-dt*1.5))
    att.multiply(new Quaternion().setFromAxisAngle(back,turn*dt))
   }
-  if(mode==='manual'){
-   const atRest=vel===0
-   engine(dt)
-   let aim=V(0,0,-1).applyQuaternion(att)
-   if(atRest||vel<.001)movement.copy(aim)
-   else if(!emergency)movement.lerp(aim,1-Math.exp(-dt*(hull<40?3.5:9))).normalize()
-   if(local?.rho>1e-7&&vel>0){
-    let drag=1/(1+Math.min(120,local.rho*vel*.11)*dt)
-    vel*=drag
-    movement.addScaledVector(local.flow,local.buffet*dt*.035*Math.sin(time*.006)).normalize()
-    if(!ramp&&command>vel)vel+=(command-vel)*(1-Math.exp(-dt*.75))
-   }
-   if(vel>0)advance(movement,vel*dt,false)
-   return
-  }
+  effort.set(0,0,0);gravityLevel=0
+  if(mode==='manual'){poweredStep(dt);return}
   let warp=mode==='warp',charge=warp?1.85:.8
   elapsed+=dt
-  if(!warp&&!gear){
-   phase=vel?'減速中':'待命 · 請選巡航速度'
-   engine(dt);advance(movement,vel*dt,true);return
+  if(!warp&&(!gear||capture)){
+   phase=vel?capture?'消除原航向速度':'減速中':'待命 · 請選巡航速度'
+   const v=movement.clone().multiplyScalar(vel)
+   const ds=correct(v,V(),limit,dt).length()
+   vel=v.length()
+   if(!vel){capture=false;limit=authority(command,hull<40);elapsed=0}
+   advance(movement,ds,true);return
   }
   let end=endpoint(),remaining=pos.distanceTo(end)
   if(remaining<.0006){done();return}
   if(gate){
-   const approach=target.p.clone().addScaledVector(goal,target.r+20)
+   const approach=target.p.clone().addScaledVector(goal,envelopeOf(target)+9)
    if(pos.distanceTo(approach)>.005)end=approach
    else gate=false
   }
@@ -339,8 +437,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   att.rotateTowards(rotation,dt*(warp?2.2:1.65))
   if(elapsed<charge){
    stage=elapsed/charge;overdrive=warp?stage*.22:0
-   if(warp||vel>command)engine(dt)
-   advance(movement,vel*dt,true)
+   advance(movement,warp&&ramp?collapseField(dt):vel*dt,true)
    return
   }
   let ds=0,t=elapsed-charge
@@ -353,12 +450,11 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    progress=fraction
    vel=Math.min(leg,ds)/dt
   }else{
-   const vmax=throttle(gear),limit=Math.min(Math.max(remaining*1.55,.002),Math.max(leg*2.2,.02))
-   if(!ramp&&vel<vmax&&limit>vel*1.01)burn(vmax)
-   engine(dt)
-   if(vel>limit){vel=limit;ramp=null}
-   ds=dt*vel
-   phase=detour?'自動避障':vel>vmax?'減速中':limit<=vel?'進場減速':vel<vmax?'推進器加速':'自動巡航'
+   const vmax=throttle(gear)
+   if(vel<=vmax)limit=authority(vmax,hull<40)
+   const plan=profile(leg,vel,vmax,limit,dt)
+   ds=plan.ds;vel=plan.v
+   phase=detour?'自動避障':vel>vmax?'減速中':plan.braking?'進場減速':vel<vmax-1e-8?'推進器加速':'自動巡航'
    progress=clamp(1-remaining/Math.max(trip,.001))
   }
   movement.copy(dir)
@@ -381,6 +477,11 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    carry.copy(offset).sub(minus(target.p,before)).divideScalar(dt)
    ref=target
   }
+  if(sys.bodies.length!==bodyCount){
+   bodyCount=sys.bodies.length
+   sources.length=0
+   for(const b of sys.bodies)if(b.gm)sources.push(b)
+  }
   surroundings()
   for(let t=dt;t>1e-8;t-=1/40){
    const sub=Math.min(t,1/40)
@@ -395,16 +496,23 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  function repair(){
   if(hull)return
   hull=100;part='';impact.set(0,0,0);turn=0
-  release();gear=command=vel=0;nearLook=false
+  release();free=false;pending.length=0;gear=command=vel=0;nearLook=false
   pos.copy(ref.p).addScaledVector(overlook(ref),ref.r+targetHeight(ref,'wide'))
   compose(minus(ref.p,pos));event('repair')
  }
  function aim(){
   if(!hull)return
   if(mode!=='manual')brake()
-  if(pos.distanceTo(target.p)>.0001)att.copy(look(minus(target.p,pos)))
+  if(pos.distanceTo(target.p)>.0001){align=look(minus(target.p,pos));coast=false}
  }
- return {pos,att,tick,select,start,set,brake,rotate,repair,aim,
+ return {pos,att,tick,hazard,select,start,set,brake,rotate,drag,repair,aim,inertial,push,
+  get free(){return free},get direction(){return movement},get effort(){return effort},
+  get gravity(){return gravityLevel},get field(){return !free&&limit>G0},
+  get slip(){return vel>1e-8?movement.angleTo(V(0,0,-1).applyQuaternion(att)):0},
+  get stopping(){
+   const a=mode==='manual'&&!free&&!command&&!coast?limit:authority(vel,hull<40)
+   return {distance:vel*vel/(2*a),seconds:vel/a,field:a>G0}
+  },
   get mode(){return mode},get target(){return target},get phase(){return phase},get warp(){return overdrive},
   get progress(){return progress},get shock(){return shock},get bank(){return bank},get hull(){return hull},
   get holding(){return holding!==null},get command(){return mode==='auto'?throttle(gear):command},
@@ -415,8 +523,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    if(detour)return Infinity
    if(mode==='warp')return Math.max(.1,total+1.85-elapsed)
    if(!gear)return Infinity
-   const max=throttle(gear),slow=max/1.55
-   const rampLeft=ramp?Math.max(0,ramp.dt-ramp.age):0
-   return Math.max(0,.8-elapsed)+rampLeft*.5+Math.max(0,(this.remaining-slow)/max)+Math.max(0,Math.log(Math.min(this.remaining,slow)/.0006)/1.55)
+   if(capture||gate)return Infinity
+   return Math.max(0,.8-elapsed)+profile(this.remaining,vel,throttle(gear),limit).eta
   }}
 }

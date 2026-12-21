@@ -16,7 +16,7 @@ export const quadV=`varying vec2 p;void main(){p=position.xy;gl_Position=vec4(p,
 export const skydome=`
 varying vec2 p;
 uniform float tm,aspect,focus,effect,warp,sunR;
-uniform vec3 sun,zenith,airTint;
+uniform vec3 sun,zenith,airTint,travel;
 uniform float airLevel,heightKm,cloudBase,cloudDepth,cloudCover,submerged;
 uniform mat3 att;
 uniform sampler2D stars;
@@ -24,12 +24,14 @@ uniform sampler2D stars;
 vec2 sphere(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,acos(clamp(d.y,-1.,1.))*.3183099);}
 void main(){
  vec2 q=p*vec2(aspect,1.);
- float r=length(q)+.0001;
  vec3 local=normalize(vec3(q*focus,-1.));
- float beta=.955*min(1.,effect);
- float z=-local.z;
- float shift=(z-beta)/max(.01,1.-beta*z);
- vec3 dir=att*normalize(vec3(normalize(q)*sqrt(max(0.,1.-shift*shift)),-shift));
+ // Inverse aberration for a moving observer. Stars follow the actual
+ // velocity axis, even during a slide, reverse thrust or free head-look.
+ float beta=min(.998,effect);
+ float z=dot(local,travel);
+ vec3 tangent=local-travel*z;
+ vec3 dir=att*normalize(tangent*sqrt(1.-beta*beta)+travel*(z-beta));
+ float r=length(tangent)/focus+.0001;
  vec2 uv=sphere(dir);
  vec3 sampleStar=texture2D(stars,uv).rgb;
  float band=exp(-abs(dir.y)*4.2);
@@ -38,14 +40,16 @@ void main(){
  vec3 c=vec3(.007,.013,.031)+sampleStar*vec3(.78,.89,1.16);
  c+=band*(vec3(.031,.088,.163)*neb+vec3(.145,.081,.124)*turb*turb)*(.28+neb);
  c+=vec3(.014,.029,.053)*neb;
- c*=mix(vec3(1.),vec3(.66,1.16,1.85)*(.65+z),effect);
+ float factor=sqrt(1.-beta*beta)/max(.002,1.-beta*z);
+ c*=mix(vec3(1.),mix(vec3(1.25,.55,.33),vec3(.66,1.16,1.85),smoothstep(.45,1.55,factor))*clamp(sqrt(factor),.3,1.7),effect);
  float sep=length(dir-sun);
  float scale=max(.003,sunR);
  float h=sep/scale;
  float rays=sin(atan((dir-sun).y,(dir-sun).x)*37.+tm*.13)*.1;
  c+=vec3(1.,.69,.32)*(.12/(h*.36+.15)+.38*exp(-h*.73)+.7*exp(-max(0.,h-1.)*3.)*(1.+rays));
  if(effect>.003||warp>.01){
-  float a=atan(q.y,q.x)*.15915494;
+  vec3 side=normalize(cross(travel,abs(travel.y)<.99?vec3(0,1,0):vec3(1,0,0)));
+  float a=atan(dot(tangent,cross(side,travel)),dot(tangent,side)+.0000001)*.15915494;
   float roll=tm*(.3+warp*.42);
   float tang=a+.045*sin(log(r)*1.9+roll)*warp;
   float trail=0.;
@@ -53,7 +57,7 @@ void main(){
    float layer=float(i)+1.;
    float lane=tang*(186.+layer*97.);
    float rand=hash(vec2(floor(lane),layer));
-   float streak=fract((log(r)*.47+rand*17.-tm*(.5+rand*.9)*(.32+effect+warp)));
+   float streak=fract((log(r)*.47+rand*17.-tm*(.5+rand*.9)*(.32+effect+warp)*sign(z)));
    trail+=pow(1.-abs(fract(lane)-.5)*2.,7.)*pow(1.-streak,11.-effect*6.)*step(.72,rand);
   }
   float mist=fb(vec2(tang*39.,log(r)*3.7-tm*3.));

@@ -4,6 +4,10 @@ import {clamp,minus,V} from './system.js'
 const equator={Jupiter:71492,Saturn:60268,Uranus:25559,Neptune:24764}
 export const fluid=b=>b.id==='Sun'||!!equator[b.id]
 export function axes(b){
+ if(b.shape){
+  const [x,y,z]=b.shape
+  return V(x,z,y).divideScalar(b.r)
+ }
  const a=equator[b.id]/b.r
  return a?V(a,1/(a*a),a):b.id==='s136108'?V(1.54,.72,.94):V(1,1,1)
 }
@@ -17,7 +21,7 @@ export function terrainHeight(data,n){
 }
 export function radius(b,n){
  if(b.dem)return b.r+terrainHeight(b.dem,n.clone().applyQuaternion(b.rotation.clone().invert()))
- if(equator[b.id]||b.id==='s136108')return b.r/n.clone().applyQuaternion(b.rotation.clone().invert()).divide(axes(b)).length()
+ if(b.shape||equator[b.id]||b.id==='s136108')return b.r/n.clone().applyQuaternion(b.rotation.clone().invert()).divide(axes(b)).length()
  return b.r
 }
 export function altitude(b,pos){
@@ -27,7 +31,7 @@ export function altitude(b,pos){
 export function targetHeight(b,setting){
  if(b.region)return 0
  // Margin for irregular shapes whose actual radius is uncertain.
- const safe=!b.map&&b.r<230?.72*b.r+.22:.25
+ const safe=!b.shape&&!b.map&&b.r<230?.72*b.r+.22:.25
  const close={Sun:1800,Earth:7,Moon:12,Mars:18,Venus:60,Titan:40,Jupiter:30,Saturn:60,Uranus:50,Neptune:50}
  if(setting==='near')return Math.max(safe,close[b.id]??Math.min(45,Math.max(.6,b.r*.06)))
  if(typeof setting==='number')return Math.max(safe,setting)
@@ -40,12 +44,29 @@ const profiles={
  Earth:[101.325,1.225,8.5,24],Mars:[.61,.02,11,28],Venus:[9200,65,15.9,94],Titan:[147,5.3,21,32],
  Jupiter:[100,.16,27,135],Saturn:[100,.19,59,340],Uranus:[100,.42,28,190],Neptune:[100,.45,20,420]
 }
+// Nominal full thickness of Saturn's main rings is 10 m. Other bands
+// retain the generic 24 m layer until their vertical structure is modelled.
+export const halfDepth=b=>b.id==='Saturn'?.005:.012
 export function ringZone(b,p){
  const rel=minus(p,b.p),height=rel.dot(b.axis),r=rel.addScaledVector(b.axis,-height).length()
  const [lo,hi]=b.rings
  if(r<lo||r>hi)return null
  let sparse=b.id==='Saturn'&&r>117580&&r<122170
- return {b,height,r,density:(sparse?.012:b.id==='Saturn'?.85:.09)*(.82+.18*Math.sin(r*.31))}
+ const along=V().crossVectors(b.axis,rel.normalize())
+ const orbit=Math.sqrt((b.gm||1)/r)
+ return {b,height,r,along,radial:rel,orbit,density:(sparse?.012:b.id==='Saturn'?.85:.09)*(.82+.18*Math.sin(r*.31))}
+}
+export function ringMotion(zone,ref,course,speed){
+ const {b,along,orbit}=zone
+ const velocity=course.clone().multiplyScalar(speed)
+ if(ref!==b){
+  if(ref.id==='ice'&&ref.parent===b){
+   const radial=minus(ref.p,b.p)
+   const tangent=V().crossVectors(b.axis,radial).normalize()
+   velocity.addScaledVector(tangent,Math.sqrt(b.gm/ref.a))
+  }else if(ref.id!=='cassini'&&ref.velocity&&b.velocity)velocity.add(ref.velocity).sub(b.velocity)
+ }
+ return velocity.addScaledVector(along,-orbit)
 }
 export function sample(b,p,velocity,seconds){
  const h=altitude(b,p),n=minus(p,b.p).normalize(),profile=profiles[b.id],solar=b.id==='Sun'

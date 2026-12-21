@@ -93,6 +93,8 @@ input::-moz-range-thumb{width:5px;height:21px;background:var(--gold)}
 #health{--val:100%;margin:12px 0 17px;height:6px;mask:repeating-linear-gradient(to right,#000 0% 4.3%,transparent 4.3% 5%);-webkit-mask:repeating-linear-gradient(to right,#000 0% 4.3%,transparent 4.3% 5%);background:linear-gradient(to right,var(--hp,#a3e1fc) var(--val),#56667566 var(--val))}
 #mode{justify-content:flex-end;font-size:13px}
 em{display:inline-block;width:6px;height:6px;border-radius:50%;background:#98dcff;box-shadow:0 0 10px currentColor}
+#warning{position:absolute;top:12%;left:50%;transform:translateX(-50%);max-width:85vw;color:#ffb59c;text-align:center;font:600 14px Mono,"Microsoft JhengHei";padding:6px 12px;background:#311517cb;border-left:3px solid #ff7750;letter-spacing:.06em}
+@media(max-height:580px),(max-width:540px){#warning{top:42%;font-size:12px;width:max-content}}
 #message,#route{position:absolute;left:50%;top:16%;transform:translateX(-50%);text-align:center;letter-spacing:.12em;text-shadow:0 1px 6px #000}
 #message{transition:opacity .35s;color:#ffdb9f;top:24%;font-size:14px}
 #route{min-width:210px}
@@ -259,3 +261,36 @@ select,#alt,#value{border:1px solid #91b8d745;background:#0d1c2e;color:#eaf4ff;b
 }
 @media(max-width:460px){.brand span,.brand b{display:none}}
 @media(max-width:540px){#drive{width:45vw}#status{width:36vw}#command{white-space:nowrap}#actions button{gap:5px}}
+/* Flight path and translational control */
+#velocity{position:absolute;transform:translate(-50%,-50%);color:#75ffcd;filter:drop-shadow(0 1px 2px #001813)}
+#velocity svg{display:block;width:44px;height:32px;stroke-width:1.8}
+#velocity.away svg{display:none}
+#velocity.away i{width:13px;height:13px;border-top:3px solid;border-right:3px solid;transform:rotate(calc(var(--turn) + 45deg))}
+#stopping,#drift{color:#a4f8da;font:12px/1.6 Mono,"Microsoft JhengHei",sans-serif;white-space:nowrap;text-shadow:0 1px 4px #020712}
+#drift{text-align:right;margin-bottom:4px}
+#assist{display:flex;min-height:40px;width:100%;gap:8px;padding:0 8px;margin:0 0 14px;font-size:13px;height:auto}
+#assist i{width:22px;height:12px;border:1px solid #b2c6dcad;border-radius:10px;padding:2px}
+#assist i:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;transition:transform .15s}
+#assist[aria-pressed=true]{color:#85ffce;border-color:#85ffce80;background:#073c35a3}
+#assist[aria-pressed=true] i:before{transform:translateX(10px)}
+#thrustPad{display:grid;gap:4px;grid-template-columns:repeat(3,1fr);margin-top:8px;max-width:275px;touch-action:none}
+#thrustPad button{background:#0a202ede;border:1px solid #85ffce55;height:42px;font-size:13px;border-radius:5px;touch-action:none;gap:5px}
+#thrustPad small{font:11px Mono;color:#95c4c6}
+#thrustPad button:active{color:#111;background:#85ffce}
+@media(pointer:coarse),(max-width:970px){#thrustPad small{display:none}}
+@media(max-width:970px){#stopping,#drift{font-size:10px}#thrustPad button{font-size:12px}#mode{font-size:11px}}
+@media(max-height:580px){#thrustPad button{height:31px}#assist{margin-bottom:7px}#sensor{max-height:36vh;overflow:auto;pointer-events:auto}#drive{font-size:11px}}
+@media(max-width:540px){#command,#stopping{letter-spacing:0;font-size:10px}#thrustPad{gap:2px}#thrustPad button{height:37px}}
+@media(max-height:510px) and (orientation:landscape){
+ #destination{top:59px;transform:none;max-width:38vw}
+ #destination .eyebrow,#destination #english,#modelNote{display:none}
+ #info{margin:0 0 5px}
+ #destination #target{font-size:24px}
+ #destination #distance,#destination #distance b{font-size:12px}
+ #openMap{margin:9px 0 0;height:33px;font-size:12px}
+ #drive .label{display:none}
+ #dial span{font-size:28px}
+ #dial small{font-size:13px}
+ #gears{max-height:48vh}
+ #message{top:18%;max-width:46vw;font-size:11px}
+}

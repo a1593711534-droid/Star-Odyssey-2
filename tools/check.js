@@ -56,6 +56,8 @@ f.select(b.Mars);f.start('warp');f.tick(.25);f.brake();f.tick(.45)
 assert.equal(f.speed,0)
 assert.equal(f.mode,'manual')
 f.set(1);f.tick(1)
+assert.ok(Math.abs(f.speed-.00980665)<1e-8)
+f.tick(14)
 const origin=minus(f.pos,f.ref.p)
 for(let i=0;i<10;i++)f.tick(.1)
 const flown=origin.distanceTo(minus(f.pos,f.ref.p))
@@ -74,20 +76,22 @@ let parked=launch('Mars','wide')
 parked.tick(1)
 assert.equal(parked.gear,0);assert.equal(parked.speed,0)
 parked.set(1);parked.tick(2)
+assert.ok(parked.speed>0&&parked.speed<.013)
+parked.tick(14)
 assert.equal(parked.speed,500/3600)
 parked.start('auto');assert.equal(parked.mode,'manual')
 const cruise=parked.speed
 parked.start('auto');assert.equal(parked.speed,cruise)
-parked.set(0);parked.tick(1);parked.start('auto');parked.start('auto')
+parked.set(0);parked.tick(1);assert.ok(parked.speed>0);parked.tick(15);parked.start('auto');parked.start('auto')
 assert.equal(parked.gear,0);assert.equal(parked.speed,0)
 const changing=launch('Venus','wide',7)
 for(let i=0;i<120;i++)changing.tick(.1)
 assert.equal(changing.speed,.1*C)
 changing.set(13);changing.tick(.025)
-assert.ok(changing.speed>.1*C&&changing.speed<.11*C)
+assert.ok(changing.speed>.1*C&&changing.speed<.12*C)
 for(let g of [13,9,1]){
  changing.set(g)
- for(let i=0;i<52;i++)changing.tick(.1)
+ for(let i=0;i<75;i++)changing.tick(.1)
  assert.equal(changing.speed,throttle(g))
 }
 for(let id of ['Earth','Moon','Mars','Jupiter','Saturn','Sun','Titan','Venus','s101955']){
@@ -121,9 +125,9 @@ for(let id of ['Earth','Moon','Jupiter','Sun']){
  const ship=launch(id,5,0,'warp')
  for(let i=0;i<150&&ship.mode!=='manual';i++)ship.tick(.1)
  assert.ok(Math.abs(altitude(b[id],ship.pos)-5)<.001)
- ship.aim();ship.set(2)
+ ship.aim();ship.tick(12);ship.set(2)
  let deepest=5
- for(let i=0;i<320;i++){
+ for(let i=0;i<1520;i++){
   ship.tick(.025)
   deepest=Math.min(deepest,altitude(b[id],ship.pos))
  }

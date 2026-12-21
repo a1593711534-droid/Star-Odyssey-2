@@ -1,3 +1,4 @@
+import physical from './physical.json' with {type:'json'}
 import {Vector3, Quaternion,Matrix4} from 'three'
 import {HelioVector, RotationAxis, JupiterMoons, MakeTime} from 'astronomy-engine'
 import {deg,AU,wrap,tilt,orbitInto,minorInto} from './orbits.js'
@@ -64,20 +65,25 @@ function hermite([arr,len,dt],seconds){
 const maps='Sun Mercury Venus Earth Mars Jupiter Saturn Uranus Neptune Pluto Moon Io Europa Ganymede Callisto Titan Enceladus Triton Charon Mimas Rhea Tethys Iapetus Dione Miranda Titania Oberon Ariel Umbriel'.split(' ')
 export const rings={Saturn:[66900,140220],Jupiter:[92000,226000],Uranus:[38000,51400],Neptune:[41000,63000],s136108:[2252,2322],s10199:[386,408]}
 export function system(catalog,info,data){
- let bodies=[],lookup={},tracks={},last
+ let bodies=[],lookup={},tracks={},last,sampledAt
  for(let [k,[off,len,dt,stride]] of Object.entries(info)){
   tracks[k]=[new (stride===8?Float64Array:Float32Array)(data,off,len*6),len,dt]
  }
  function add(id,name,english,r,kind,other={},temporary=false){
   if(lookup[id])return lookup[id]
-  let b={id,name,english,r,kind,p:V(),axis:up.clone(),rotation:new Quaternion(),map:maps.includes(id)?id.toLowerCase():null,color:'b5bbc3',rings:rings[id],...other}
+  let b={id,name,english,r,kind,gm:physical.gm[id]||0,p:V(),velocity:V(),axis:up.clone(),rotation:new Quaternion(),map:maps.includes(id)?id.toLowerCase():null,color:'b5bbc3',rings:rings[id],...other}
   if(!temporary){lookup[id]=b;bodies.push(b)}
   return b
  }
  planets.forEach(([id,name,r,a,per,color],index)=>add(id,name,id,r,index==0?'恆星':index==9?'矮行星':'行星',{index,color,a:a*AU,per,planet:true}))
  for(let sat of catalog.moons){
   let [id,parent,r]=sat
-  add(id,named[id]||id,id,r||1,'天然衛星',{parent:lookup[parent],rUnknown:!r,a:sat[5],per:sat[11],sat,color:id=='Titan'?'f6b969':id=='Io'?'efcf83':'c5c1b8'})
+  const shape=physical.shape[id],diameter=physical.diameter[id]
+  const estimated=shape?Math.cbrt(shape[0]*shape[1]*shape[2]):diameter/2
+  const label=({Magaclite:'Megaclite',Philophrosyn:'Philophrosyne'})[id]||id
+  add(id,named[id]||label,label,r||estimated||1,'天然衛星',{
+   parent:lookup[parent],rUnknown:!r&&!estimated,estimate:!r&&!!estimated,shape,
+   sizeSource:r?'JPL':shape?'JPL 三軸等體積':diameter?'Sheppard':'',a:sat[5],per:sat[11],sat,color:id=='Titan'?'f6b969':id=='Io'?'efcf83':'c5c1b8'})
  }
  function addMinor(sb,temporary=false){
   let [des,fullname,g,r]=sb,group=groupOf(g),dwarf=['1','136199','136108','136472'].includes(des)
@@ -96,7 +102,7 @@ export function system(catalog,info,data){
  add('cassini','卡西尼縫','Cassini Division',0,'星環航點',{region:true,parent:saturn,a:119500})
  function locate(b,date,t,seconds,gal){
   if(b.region){
-   if(b.id==='cassini'||b.id==='ice')b.p.copy(V(b.a,b.id==='ice'?.092:2,0).applyAxisAngle(up,b.id==='ice'?seconds*Math.sqrt(37931207/b.a**3):0).applyQuaternion(plane(saturn.axis))).add(saturn.p)
+   if(b.id==='cassini'||b.id==='ice')b.p.copy(V(b.a,b.id==='ice'?.092:2,0).applyAxisAngle(up,b.id==='ice'?seconds*Math.sqrt(saturn.gm/b.a**3):0).applyQuaternion(plane(saturn.axis))).add(saturn.p)
    else if(b.id.startsWith('L'))b.p.copy(lookup.Jupiter.p).applyAxisAngle(up.clone().applyQuaternion(ecliptic),b.id=='L4'?Math.PI/3:-Math.PI/3)
    else b.p.set(b.a,0,0).applyAxisAngle(up,b.ang).applyQuaternion(ecliptic)
    return
@@ -130,7 +136,17 @@ export function system(catalog,info,data){
  function update(ms){
   let date=MakeTime(new Date(ms)),seconds=(date.tt+2451545-2461345.5)*86400
   last=[date,date.tt,seconds,JupiterMoons(date)]
-  for(let b of bodies)locate(b,...last)
+  // Estimate motion from successive ephemerides. Very short sampling periods
+  // amplify millisecond quantisation, and time skips invalidate old positions.
+  const interval=(ms-sampledAt)/1000,refresh=!(interval>=0&&interval<.25)
+  for(let b of bodies){
+   locate(b,...last)
+   if(!refresh)continue
+   if(b.previous&&interval>0&&interval<=2)b.velocity.subVectors(b.p,b.previous).divideScalar(interval)
+   else b.velocity.set(0,0,0)
+   ;(b.previous??=V()).copy(b.p)
+  }
+  if(refresh)sampledAt=ms
  }
  return {bodies,ringBodies:bodies.filter(b=>b.rings),lookup,update,addMinor,get tt(){return last[1]},counts:catalog.counts}
 }

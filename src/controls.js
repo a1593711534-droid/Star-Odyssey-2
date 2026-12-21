@@ -22,7 +22,7 @@ export function adjustSpeed(value,ticks){
 // Integrate the rate over the actual key interval, even for a tap shorter
 // than a rendered frame. Faster release keeps fine adjustments predictable.
 export function steerAxis(rate,input,dt){
- const tau=input===0?.072:rate*input<0?.095:.19
+ const tau=input===0?.19:rate*input<0?.23:.4
  if(rate*input<0){
   const stop=tau*Math.log(1-rate/input)
   if(stop<dt){
@@ -33,7 +33,7 @@ export function steerAxis(rate,input,dt){
  const decay=Math.exp(-dt/tau)
  return {rate:input+(rate-input)*decay,angle:input*dt+(rate-input)*tau*(1-decay)}
 }
-const flightKeys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','ShiftLeft','ShiftRight'])
+const flightKeys=new Set(['KeyZ','KeyX','KeyI','KeyK','KeyW','KeyS','KeyA','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','KeyE','ShiftLeft','ShiftRight'])
 export function keyboard(f,view,clock=()=>performance.now()){
  const keys=new Set()
  let last=clock(),held=0,next=.32,yaw=0,pitch=0,roll=0
@@ -48,7 +48,10 @@ export function keyboard(f,view,clock=()=>performance.now()){
  function tick(){
   const now=clock(),dt=clamp((now-last)/1000,0,.5)
   last=now
-  if(direction()&&f.mode!=='warp'){
+  if(f.free){
+   const scale=fine()?.1:1
+   f.push((pressing('KeyX')-pressing('KeyZ'))*scale,(pressing('KeyI')-pressing('KeyK'))*scale,direction()*scale,dt)
+  }else if(direction()&&f.mode!=='warp'){
    held+=dt
    while(held>=next){
     nudge(direction(),false)
@@ -57,9 +60,9 @@ export function keyboard(f,view,clock=()=>performance.now()){
   }
   if(f.mode!=='manual'||!f.hull){yaw=pitch=roll=0;return}
   const scale=deg*(fine()?.22:1)/view.zoom
-  const x=steerAxis(yaw,(pressing('ArrowRight','KeyD')-pressing('ArrowLeft','KeyA'))*30*scale,dt)
-  const y=steerAxis(pitch,(pressing('ArrowUp')-pressing('ArrowDown'))*27*scale,dt)
-  const z=steerAxis(roll,(pressing('KeyQ')-pressing('KeyE'))*38*scale,dt)
+  const x=steerAxis(yaw,(pressing('ArrowRight','KeyD')-pressing('ArrowLeft','KeyA'))*12*scale,dt)
+  const y=steerAxis(pitch,(pressing('ArrowUp')-pressing('ArrowDown'))*10*scale,dt)
+  const z=steerAxis(roll,(pressing('KeyQ')-pressing('KeyE'))*15*scale,dt)
   yaw=x.rate;pitch=y.rate;roll=z.rate
   if(Math.abs(x.angle)+Math.abs(y.angle)+Math.abs(z.angle)>1e-8)f.rotate(x.angle,y.angle,z.angle)
  }
@@ -70,7 +73,7 @@ export function keyboard(f,view,clock=()=>performance.now()){
   else keys.delete(code)
   if(code==='KeyW'||code==='KeyS'){
    held=0;next=.32
-   if(down)nudge(direction(),true)
+   if(down&&!f.free)nudge(direction(),true)
   }
  }
  function clear(){
