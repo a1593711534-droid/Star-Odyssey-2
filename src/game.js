@@ -4,7 +4,8 @@ import {flight,throttle,gears,gearFor} from './flight.js'
 import {createView} from './view.js'
 import {atlas} from './atlas.js'
 import {localMap} from './local-map.js'
-import {geoLabel} from './local-route.js'
+import {geoLabel,underShip} from './local-route.js'
+import {radarAt} from './polar.js'
 import {keyboard} from './controls.js'
 import {TRIM} from './drive.js'
 import {nearby} from './nearby.js'
@@ -256,12 +257,20 @@ async function init(){
   let notes=[]
   if(b.region)notes.push(b.id=='oort'?'假想區域':'示意航點')
   else if(!b.map)notes.push('表面示意')
-  const site=f.mapSite?.focus?f.mapSite:surveyFor(b,f.observation)
+  const site=f.mapSite?.name?f.mapSite:surveyFor(b,f.observation)
+  if(b.id==='Neptune'&&dist<b.r*4&&!site?.name.includes('1989'))notes.push('1989 年風暴重建')
+  if(b.id==='Titan'&&dist<1600){
+   if(!b.radar)notes.push(b.loadingRadar?'雷達載入中':'雷達未載入')
+   else if(radarAt(b.radar,underShip(b,f.pos)))notes.push('雷達合成')
+  }
   if(f.mapSite)notes.push(geoLabel(f.mapSite)+(f.mapSite.light?' · 觀測增亮':''))
   if(site)notes.push(site.name+(site.focus?' · 噴流模擬':'')+(!f.mapSite&&dist<site.h*2?' · 觀測增亮':''))
   if(['Moon','Earth','Mars'].includes(b.id)&&!b.dem)notes.push('測高未載入')
   if(b.id==='Mars'&&b.dem&&dist<650)notes.push('MOLA 測高')
-  if(f.environment&&f.environment.b===b&&dist<500)notes.push(f.environment.kind+' · 模擬')
+  if(f.environment?.b===b&&dist<500){
+   const coastal=site?.name==='海岸甲烷雨'&&f.environment.rain>.01
+   notes.push(coastal?'降雨模擬':f.environment.kind+' · 模擬')
+  }
   if(f.ring)notes.push('環帶取樣 · 距環面 '+range(Math.abs(f.ring.height)))
   if(b.estimate)notes.push('半徑估算')
   else if(b.rUnknown)notes.push('尺寸未確認')
@@ -339,6 +348,12 @@ async function init(){
     conditions+='<br>'+plume.name+' · '+(b.id==='Io'?'火山噴發柱':'水氣與冰粒')+'<br>距噴發區中心 '+range(f.pos.distanceTo(origin))
    }
    if(e?.storm)conditions+='<br>雷暴活動 '+fmt(e.storm*100)+'%'+(e.lightning>.1?' · 雲內放電':'')
+   if(e?.rain>.01)conditions+='<br>甲烷雨強度 '+fmt(e.rain*100)+'%'
+   if(e?.jet>.01)conditions+='<br>雲流強度 '+fmt(e.jet*100)+'%'
+   if(b.id==='Titan'&&dist<1600){
+    const radar=radarAt(b.radar,underShip(b,f.pos))
+    conditions+='<br>正下方 · '+(!radar?'無雷達分類':radar>175?'液態烴海域':'陸地')
+   }
    if(f.ring)conditions+='<br>距環面 '+range(Math.abs(f.ring.height))+' · 相對密度 '+fmt(f.ring.density*100)+'%<br>相對環冰 '+speed(f.ring.relative.length())
    $('sensor').innerHTML='<b>環境感測 · 模型估算</b><br>橙線 太陽風　藍線 磁場<br>'+zone+'  /  '+fmt(r,3)+' AU<br>日照 '+(1361/r**2).toPrecision(3)+' W/m²<br>太陽風質子 '+(r<90?(5/r**2).toPrecision(3)+' cm⁻³':'—')+'<br>行星偶極場 '+mag+'<br>塵埃與氣體 · '+(r>122?'星際':'行星際')+'<br>'+new Date(f.time).toISOString().slice(0,19).replace('T',' ')+' UTC'+conditions
   }

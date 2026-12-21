@@ -1,3 +1,4 @@
+import {titanSky,worlds} from './weather-shaders.js'
 const noise=`
 float hash(vec2 p) {
  vec3 p3=fract(p.xyx*.1031); p3+=dot(p3,p3.yzx+33.33);
@@ -15,7 +16,7 @@ float fb(vec2 p) {
 const weather=`
 // Local cloud coordinates in units of the layer depth, shared above and
 // below the horizon. Fold the prevailing flow into convective cells.
-uniform float storm,lightning;
+uniform float storm,lightning,iceJet;
 float cloudTop(vec2 q){
  vec2 fold=vec2(n2(q*.67+tm*.009),n2(q*.54-tm*.007));
  vec2 p=q+fold*.83;
@@ -31,13 +32,14 @@ vec3 discharge(vec2 q,float z){
 // follows the cloud altitude, so the surface silhouette is not a hard cut.
 vec3 stormDeck(vec3 ray,vec3 background){
  float h=dot(ray,zenith),mu=dot(sun,zenith);
- float day=smoothstep(-.24,.42,mu);
+ float day=max(enhance,smoothstep(-.24,.42,mu));
  vec3 east=normalize(cross(zenith,abs(zenith.y)<.96?vec3(0,1,0):vec3(1,0,0)));
  vec3 north=cross(zenith,east);
  vec2 bearing=vec2(dot(ray,east),dot(ray,north));
  vec2 light=vec2(dot(sun,east),dot(sun,north));
  float s=max(0.,(heightKm-25.)/max(.015,-h));
  vec3 haze=mix(vec3(.68,.74,.84),vec3(.97,.79,.61),exp(-abs(h)*9.))*(.035+.9*day);
+ haze=mix(haze,vec3(.29,.56,.92)*(.06+.91*day),iceJet);
  vec3 color=mix(haze,background,smoothstep(.015,.41,h)*.84);
  vec3 energy=vec3(0.);
  float tau=1.;
@@ -46,9 +48,10 @@ vec3 stormDeck(vec3 ray,vec3 background){
  // boundary. Fixed, widely spaced planes cause bands across the horizon.
  for(int i=0;i<19;i++){
   if(tau<.025||s>430.)break;
-  float z=heightKm+s*(h+s*.000007);
+  float z=heightKm+s*(h+s*mix(.000007,.0000203,iceJet));
   if(z>26.&&h>=0.)break;
   vec2 q=bearing*s*.023+drift;
+  q=mix(q,q*vec2(.87,2.4)+vec2(-tm*.044,0.),iceJet);
   float top=cloudTop(q);
   float depth=top-z;
   float ds=clamp(-depth/(.43+abs(h)),1.9,27.);
@@ -59,6 +62,11 @@ vec3 stormDeck(vec3 ray,vec3 background){
    float textureValue=fb(q*21.+top*.03);
    float lightLevel=.26+.026*top+.44*textureValue-.4*shade-.045*max(depth,0.);
    vec3 cloud=mix(vec3(.31,.22,.23),vec3(1.03,.95,.8),clamp(lightLevel,0.,1.));
+   if(iceJet>0.){
+    float frost=fb(q*56.+1.3*textureValue);
+    float scatter=smoothstep(.12,.93,lightLevel+.46*(frost-.5)+.1);
+    cloud=mix(cloud,mix(vec3(.04,.12,.29),vec3(.93,1.08,1.25),scatter),iceJet);
+   }
    cloud*=.045+day;
    if(lightning>.001)cloud+=discharge(bearing*s*.048,(z-8.)/21.);
    energy+=mix(cloud,haze,1.-exp(-s*.006))*tau*a;
@@ -77,7 +85,7 @@ uniform vec3 sun,zenith,airTint,travel;
 uniform float airLevel,heightKm,cloudBase,cloudDepth,cloudCover,submerged;
 uniform mat3 att;
 uniform sampler2D stars;
-`+noise+weather+`
+`+noise+titanSky+weather+`
 vec2 sphere(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,acos(clamp(d.y,-1.,1.))*.3183099);}
 void main(){
  vec2 q=p*vec2(aspect,1.);
@@ -134,8 +142,10 @@ void main(){
   c+=warp*warp*(deep*pow(mist,2.)*2.+vec3(.53,.79,1.)*.055/(r+.032)+deep*.2*r);
  }
  // A short local ray march across a stratified cloud deck. Distances are km.
- if(storm>0.){
-  c=stormDeck(dir,c);
+ if(methane>0.){
+  c=mix(c,hazeSky(dir),methane);
+ }else if(storm>0.||iceJet>0.){
+  c=mix(c,stormDeck(dir,c),storm>0.?1.:iceJet);
  }else if(airLevel>.0001){
   float h=dot(zenith,dir),light=smoothstep(-.22,.36,dot(zenith,sun));
   float optical=airLevel*(.24+1./(.055+max(0.,h)));
@@ -241,8 +251,9 @@ vec3 saturnPole(vec2 p,vec3 base){
  return mix(base,gas,1.-smoothstep(.02,.079,d));
 }
 `
-export const surface=header+noise+weather+circulation+`
+export const surface=header+noise+titanSky+weather+circulation+`
 uniform sampler2D topography;
+`+worlds+`
 uniform vec3 tile;
 uniform float vent;
 void main(){
@@ -261,6 +272,12 @@ void main(){
   uv.x+=flow*tm*.000002;
  }
  vec3 base=texture2D(day,uv).rgb;
+ if(kind==7.&&radarBlend>0.&&normalize(pos).y>.81){
+  base=methaneSeas(base,normalize(pos*figure),V,N,mu);
+ }
+ if(kind==8.){
+  base=neptuneWeather(normalize(pos*figure),base);
+ }
  float cloudiness=0.;
  vec3 glow=vec3(0.);
  float relief=0.;
@@ -320,7 +337,7 @@ void main(){
    vec3 ddx=dFdx(pos),ddy=dFdy(pos);
    vec3 fine=dFdx(ridges)*cross(ddy,N)+dFdy(ridges)*cross(N,ddx);
    relief+=clamp(dot(fine,sun)*.00014/max(length(cross(ddx,ddy)),1.e-12),-.18,.16)*near;
-  }else if(air>.2&&kind!=2.){
+  }else if(air>.2&&kind!=2.&&kind!=7.){
    float cells=fb(ground*vec2(.12,.35)+vec2(tm*.028,0.));
    base*=mix(1.,.58+.82*cells,near);
   }
@@ -369,7 +386,7 @@ void main(){
  if(near>.0&&air>.2){
   // Integrate down-looking rays as well as sky rays. A separate shadow
   // sample on the sunward side gives shape to the cloud tops.
-  if(airLevel>.0001&&cloudCover>.0&&heightKm<cloudBase+cloudDepth*7.){
+  if(airLevel>.0001&&cloudCover>.0&&heightKm<cloudBase+cloudDepth*7.&&methane<.98&&iceJet<.98){
    vec3 east=normalize(cross(zenith,abs(zenith.y)<.96?vec3(0,1,0):vec3(1,0,0)));
    vec3 north=cross(zenith,east);
    float down=max(.02,dot(V,zenith));
@@ -402,6 +419,11 @@ void main(){
   col=mix(col,tint*(.08+.8*dayAmount),path*.84);
  }
  if(kind==6.&&storm>0.)col=stormDeck(-V,col);
+ if(kind==8.&&iceJet>0.)col=mix(col,stormDeck(-V,col),iceJet);
+ if(kind==7.&&methane>0.){
+  float haze=1.-exp(-length(view)*.018);
+  col=mix(col,vec3(.96,.595,.26)*(.09+.91*max(enhance,dayAmount)),methane*haze);
+ }
  if(tile.z>0.){
   vec2 st=vec2(uv.x*360.+180.-tile.x,uv.y*180.-90.+tile.y)/vec2(20.,16.);
   vec2 margin=min(st,1.-st);

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import {gunzipSync} from 'node:zlib'
 import {V,minus,system,deg} from '../src/system.js'
 import {flight} from '../src/flight.js'
+import {radarAt,gridWidth} from '../src/polar.js'
 import {altitude,sample,surfaceNormal,surveyFor,targetHeight,terrainHeight} from '../src/environment.js'
 
 const data=name=>fs.readFileSync(new URL('../site/assets/'+name,import.meta.url))
@@ -18,6 +19,31 @@ assert.ok(Math.abs(height(18.4,226)-26.68)<.01)
 assert.ok(Math.abs(height(-43,70)+8.6)<.01)
 assert.ok(Math.abs(height(0,180)-height(0,-180))<1e-8)
 for(const region of ['olympus','valles'])assert.equal(data(region+'.webp').toString('ascii',8,12),'WEBP')
+
+// The old texture had no surface map. Check polar scale, orientation,
+// classification and projection bounds with independent named features.
+const radar=gunzipSync(data('titan-north.bin'))
+assert.equal(radar.length,gridWidth**2)
+const echo=(lat,lon)=>radarAt(radar,surfaceNormal({lat,lon}))
+for(const [lat,lon] of [[79.7,112.1],[68,50],[85.1,20.3],[73,24]])assert.equal(echo(lat,lon),255)
+assert.ok(echo(77.3,121)>0&&echo(77.3,121)<175)
+assert.equal(echo(-79.7,112.1),0)
+assert.equal(echo(0,0),0)
+assert.equal(echo(79.7,-247.9),echo(79.7,112.1))
+assert.equal(radarAt(null,V(0,1,0)),0)
+
+for(const [name,dimensions] of [['Odyssey',[140.4,74.74,300]],['Cockpit',[24,8.62,22.08]]]){
+ const buffer=data(name+'.glb')
+ assert.equal(buffer.toString('ascii',0,4),'glTF')
+ const model=JSON.parse(buffer.toString('utf8',20,20+buffer.readUInt32LE(12)))
+ const parts=model.meshes.flatMap(mesh=>mesh.primitives)
+ const bounds=parts.map(p=>model.accessors[p.attributes.POSITION])
+ for(let i=0;i<3;i++){
+  const length=Math.max(...bounds.map(b=>b.max[i]))-Math.min(...bounds.map(b=>b.min[i]))
+  assert.ok(Math.abs(length-dimensions[i])<.01,name+' changed size')
+ }
+ if(name==='Cockpit')assert.equal(parts.filter(p=>model.materials[p.material].name==='windscreen').length,1)
+}
 
 const epoch=Date.UTC(2026,11,21,8)
 function launch(){
@@ -58,6 +84,22 @@ function visit(f,id,choice,mode,frame=1/30){
   f.tick(.5)
   const normal=surfaceNormal(site).applyQuaternion(target.rotation)
   assert.ok(minus(f.pos,target.p).normalize().angleTo(normal)<1e-6)
+  if(site.bearing!==undefined){
+   const nose=V(0,0,-1).applyQuaternion(f.att)
+   assert.ok(Math.abs(nose.dot(normal)-Math.sin(site.pitch))<.001)
+  }
+  if(choice==='rain'){
+   assert.ok(f.environment.rain>.4&&f.environment.rain<=1)
+   assert.equal(sample(target,f.pos.clone().addScaledVector(normal,30),V(),2).rain,0)
+   const opposite=target.p.clone().addScaledVector(normal,-target.r-6)
+   assert.equal(sample(target,opposite,V(),2).rain,0)
+  }
+  if(choice==='cirrus'){
+   assert.ok(f.environment.jet>.93&&f.environment.wind<=560)
+   assert.equal(f.environment.lightning,0)
+   const high=f.pos.clone().addScaledVector(normal,125)
+   assert.equal(sample(target,high,V(),2).jet,0)
+  }
  }else{
   assert.ok(minus(f.pos,target.p).normalize().dot(inbound)>0)
   assert.ok(peakBearing<90,id+' target moved behind ship')
@@ -71,6 +113,8 @@ for(const step of [1/10,1/60])for(const choice of ['wide','near'])visit(launch()
 for(const mode of ['auto','warp']){
  visit(launch(),'Io','pele',mode)
  visit(launch(),'Enceladus','jets',mode)
+ for(const key of ['ligeia','kraken','rain'])visit(launch(),'Titan',key,mode)
+ for(const key of ['dark','cirrus'])visit(launch(),'Neptune',key,mode)
  visit(launch(),'Mars','olympus',mode)
  visit(launch(),'Mars','valles',mode)
  visit(launch(),'Jupiter','north',mode)

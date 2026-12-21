@@ -20,6 +20,7 @@ function desc(b){
  if(b.region)return regionText[b.id]
  if(b.id==='Io')return '選「佩雷火山」側觀傘狀噴發柱。依航海家 1 號影像模擬，高約 300 km。'
  if(b.id==='Enceladus')return '選「南極冰泉」側觀虎紋裂隙上方的水氣與冰粒噴流。依卡西尼號影像模擬。'
+ if(b.id==='Titan')return '卡西尼雷達北極湖海 · 選「海岸甲烷雨」穿過橙霧，從低空看海岸。降雨為模擬。'
  if(b.shape)return 'JPL 三軸橢球 · 表面紋理為'+(b.map?'合成圖。':'示意。')
  if(!b.map)return '表面未採用實測圖，形狀與紋理為示意。'
  if(b.id==='Earth')return b.dem?'Blue Marble 地形 · 取樣 0.125°，高程範圍 0 至 6.4 km。':'地球測高未載入，使用平均半徑。'
@@ -28,7 +29,8 @@ function desc(b){
  if(b.id==='Jupiter')return '朱諾號觀測重建 · 北極中央與環繞的八個氣旋。雲流和閃電為模擬。'
  if(b.id==='Saturn')return '卡西尼號觀測重建 · 北緯約 77° 的六角形噴射氣流。雲流為模擬。'
  if(b.id=='Sun')return '光球層與日冕的視覺模擬。'
- if(['Venus','Uranus','Neptune','Titan'].includes(b.id))return '顯示雲層或大氣外觀。'
+ if(b.id==='Neptune')return '重建航海家二號 1989 年觀測的大黑斑與伴雲。1994 年該暗斑已消失。'
+ if(['Venus','Uranus'].includes(b.id))return '顯示雲層或大氣外觀。'
  return '表面採合成影像，包含補繪區域。'
 }
 export function atlas(sys,f,visits,fly,notify){
@@ -94,9 +96,18 @@ export function atlas(sys,f,visits,fly,notify){
   loading=false
   refresh(false)
  }
+ function findSite(b,query){
+  return query&&Object.entries(surveys[b.id]||{}).find(([,s])=>
+   s.name.includes(query)||s.alias?.toLowerCase().includes(query))
+ }
  async function select(entry){
   const id=++requestId
-  if(!Array.isArray(entry)){sel=entry;buttons(true);highlight();return}
+  if(!Array.isArray(entry)){
+   sel=entry
+   // A planet may already be in the list before the debounced refresh.
+   const match=findSite(sel,$('query').value.trim().toLowerCase())
+   buttons(true);highlight(match?.[0]);return
+  }
   buttons(false)
   $('facts').textContent='正在載入 '+entry[1]+' 的軌道…'
   try{
@@ -118,7 +129,7 @@ export function atlas(sys,f,visits,fly,notify){
   for(let el of $('filters').children)el.classList.toggle('selected',filter==el.dataset.key&&!search)
   if(search||filter=='minor'||filter=='log'){
    if(reset&&(search||filter=='log'&&[...visits].some(id=>!sys.lookup[id])))index()
-   items=sys.bodies.filter(b=>search?matches([b.id,b.english,b.name,b.sb?.[0],b.sb?.[1]],searchText)||Object.values(surveys[b.id]||{}).some(site=>site.name.includes(searchText)):filter=='log'?visits.has(b.id):!!b.sb)
+   items=sys.bodies.filter(b=>search?matches([b.id,b.english,b.name,b.sb?.[0],b.sb?.[1]],searchText)||findSite(b,searchText):filter=='log'?visits.has(b.id):!!b.sb)
    if(search||filter=='log'){
     for(let chunk of Object.values(cache)){
      for(let row of chunk){
@@ -171,9 +182,9 @@ export function atlas(sys,f,visits,fly,notify){
   $('indexCount').textContent=search?fmt(items.length)+' 筆符合'+(loading?' · 載入中…':errors.size?' · 部分目錄未載入':''):fmt(total)+' 顆天體  ·  已探索 '+fmt(visits.size)
   if(reset){requestId++;buttons(true);highlight()}
  }
- function highlight(){
+ function highlight(choice){
   for(let btn of $('objects').querySelectorAll('button'))btn.classList.toggle('selected',btn.dataset.id==sel.id)
-  positions($('height').value)
+  positions(choice||$('height').value)
   plan()
   const b=sel,dist=Math.max(0,altitude(b,f.pos))
   let name=b.name+(b.english==b.name?'':'  '+b.english)

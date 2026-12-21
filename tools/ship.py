@@ -75,6 +75,21 @@ def stripe(x,y,z,w,l,h,m):
  box(x,y,z,w,l,h,m,0)
 def segment(x,y,z,w,h,length,m):
  body(x,[(y,z,w*.94,h*.92),(y+length*.12,z,w,h),(y+length*.88,z,w,h),(y+length,z,w*.94,h*.92)],m,.34)
+# Lathe a closed annular cross section (distance along hull, radius).
+# The bore stays open so the bell and magnetic collars have real depth.
+def collar(x,profile,material,segments=48):
+ verts=[]
+ faces=[]
+ for i in range(segments):
+  a=2*pi*i/segments
+  for y,r in profile:verts.append((x+r*cos(a),y,r*sin(a)))
+ count=len(profile)
+ for i in range(segments):
+  for k in range(count):
+   j=(i+1)%segments
+   l=(k+1)%count
+   faces.append((i*count+k,i*count+l,j*count+l,j*count+k))
+ mesh(verts,faces,material,name='nozzle')
 # Pressure hull, equipment keel and bow shield
 body(0,[(-136,0,15,11),(-107,-1,27,21),(-51,-1,32,23),(34,0,31,23),(96,0,24,19),(138,1,13,12),(149,2,7,6)],'midnight',.8)
 body(0,[(-94,-16,12,7),(-46,-20,17,9),(-11,-23,13,12),(29,-22,13,9),(125,-5,7,5)],'alloy',.6)
@@ -147,12 +162,39 @@ for s in [-1,1]:
   for k in range(5):
    block(47,y+l*(.27+k*.11),h+.68,13,1,.31,'alloy' if k else 'plasma',0)
   block(56.6,y+l*.5,h+.4,2.4,l*.64,.72,'ochre')
- for y,r,d,r2,m in [(-150,12,1,12,'core'),(-149.9,14,1,14,'plasma'),(-149,15,3,17,'carbon'),(-146,17,2,17,'ash'),(-144,17,6,19,'midnight'),(-138,19,2,19,'brass'),(-136,19,6,18,'alloy'),(-130,18,5,20,'carbon')]:
+ # Recessed plasma chamber, inner heat shield and segmented ceramic lip
+ tube(x,-142,0,10,2,'core',48)
+ collar(x,[(-149.8,13.4),(-149.8,14.5),(-146,17),(-144,17),(-144,13)],'carbon')
+ collar(x,[(-149.74,12.3),(-149.74,13.35),(-144,13.35),(-144,11.1)],'plasma')
+ collar(x,[(-149.88,11.42),(-149.88,12.38),(-144,11.3),(-141,9.6),(-141,8.8)],'midnight')
+ for y in (-148.6,-146.4,-144.2):
+  r=11.25-(y+149)*.31
+  collar(x,[(y,r),(y,r+.64),(y+.7,r+.42),(y+.7,r-.22)],'plasma')
+ tube(x,-145,0,6.4,4,'plasma',40,7.7)
+ tube(x,-145.25,0,5.45,.4,'core',40)
+ for i in range(24):
+  a=2*pi*i/24
+  def leaf(y,r,half):
+   return [(x+radius*cos(a+angle),y,radius*sin(a+angle))
+           for radius,angle in [(r,-half),(r+.6,-half),(r+.6,half),(r,half)]]
+  loft([leaf(-150,14.44,.113),leaf(-147,16.62,.105),leaf(-144.7,16.87,.09)],
+       'ash' if i%3 else 'ceramic',name='iris')
+ for y,r,d,r2,m in [(-144,17,6,19,'midnight'),(-138,19,2,19,'brass'),(-136,19,6,18,'alloy'),(-130,18,5,20,'carbon')]:
   tube(x,y,0,r,d,m,40,r2)
  for i in range(28):
   a=i*pi/14
   rod((x+15.1*cos(a),-148,15.1*sin(a)),(x+19*cos(a),-131,19*sin(a)),.85,'alloy',6)
   if not i%2:rod((x+17*cos(a),-143,17*sin(a)),(x+19.4*cos(a),-133,19.4*sin(a)),.56,'plasma',6)
+ # Streamlined fairings over the segmented spine of each engine pod.
+ # Low guide lights follow the fairing seam.
+ for k in (-1,1):
+  def rail_section(y,width,h):
+   return [(x+k*u*width,y,z*h) for u,z in
+           [(.36,.92),(.65,.83),(.84,.55),(.80,.77),(.63,1.03),(.42,1.055)]]
+  for j,(a,b0,w,h) in enumerate([(-127,-102,21,21),(-101,-72,22,22),(-71,-43,22,21),(-42,-13,21,20)]):
+   loft([rail_section(a,w*.94,h*.95),rail_section(a+4,w,h),
+         rail_section(b0-3,w,h),rail_section(b0,w*.97,h*.97)],'porcelain',.19)
+   rod((x+k*.64*w,a+4,h*1.025),(x+k*.64*w,b0-3,h*1.025),.19,'screen' if j!=2 else 'lamp',6)
  # Dorsal guidance fins, navigation beacons and RCS quads
  plate([(52,-113),(56,-114),(56,-61),(52,-59)],16,18,'midnight',.28,(7,-18))
  plate([(59,-131),(63,-132),(63,-79),(59,-77)],34,1.5,'ochre')
@@ -333,6 +375,56 @@ for s in (-1,1):
   x=s*(3.08+i*.43)
   box(x,4.48,-.013,.34,.18,.15,'carbon',.02)
   stripe(x,4.374,-.015,.21,.024,.025,'lamp' if i==1 else 'screen')
+# Compound-curved transparent windscreen. Side returns wrap to either
+# beam. Keep it as one material for view-dependent reflections and drops.
+mat('windscreen','85b6d2',.06,.08)
+def arch(a):
+ t=abs(a)/(pi/2)
+ return (11.64*sin(a),8.72*cos(a)**.69,4.32-1.32*t*t+.17*cos(a))
+panes=[]
+for i in range(73):
+ a=pi*(i/72-.5)
+ x,y,z=arch(a)
+ panes.append([(x,y,-2.11),(x,y+.09,.98),(x,y,z)])
+mesh(sum(panes,[]),[(3*i+j,3*i+j+1,3*i+j+4,3*i+j+3)
+                    for i in range(72) for j in range(2)],'windscreen',name='panorama')
+# Continuous enamel brow, shadow gap and inset strips around the curved rim.
+for s in (-1,1):
+ for section in range(6):
+  for lo,hi,inset,depth,m in [(-.16,.51,.37,.67,'ceramic'),(-.25,-.16,.39,.47,'carbon'),
+                             (-.231,-.205,.414,.061,'screen'),(-.13,-.04,.395,.12,'alloy')]:
+   rows=[]
+   for i in range(7):
+    a=(section+(i+.022)/6.044)*pi/12
+    x,y,z=arch(a)
+    rows.append([(s*(x+(d-inset)*sin(a)),y+(d-inset)*cos(a),z+h)
+                for d,h in [(0,lo),(depth,lo),(depth,hi),(0,hi)]])
+   loft(rows,m,.009 if m=='ceramic' else 0,name='window frame')
+ for j in range(2):
+  x=5.8+5.1*j
+  # Swept inner pillar covers with recessed shoulder lighting
+  def rib(z,w,offset):
+   cx=x-(z+2.3)*.195+offset
+   return [(s*(cx+u*w),7.96+v*w,z) for u,v in [(-1,.2),(-.94,-.32),(-.6,-.58),(.48,-.58),(.94,-.24),(1,.54)]]
+  loft([rib(-2,.53,0),rib(-1.24,.25,0),rib(.6,.18,0),rib(2.78,.19,0),
+        rib(3.25,.23,-.04),rib(3.68,.41,-.18),rib(4.1,.76,-.31),rib(4.38,1,-.42)],'ceramic',.031)
+  rod((s*(x-.034),7.82,-1.52),(s*(x-.89),7.82,2.88),.031,'teal',8)
+  for z in (-1.21,2.62):
+   cx=s*(x-(z+2.3)*.195)
+   tube(cx,7.73,z,.114,.27,'carbon',16)
+   tube(cx,7.705,z,.069,.029,'ash',12)
+   tube(cx,7.69,z,.032,.017,'copper',8)
+ # Ivory armoured instrument hoods with down-facing reading lights
+ for x,y in [(3.5,4.1),(8,2.5)]:
+  box(s*x,y+.19,-.096,3.05,.37,.09,'ceramic',.036)
+  stripe(s*x,y+.002,-.126,2.68,.036,.024,'screen')
+  for side in (-1,1):
+   box(s*(x+side*1.5),y+.23,-.54,.086,.34,.92,'ceramic',.032)
+ for k in range(4):
+  x=s*(1.5+k*.11)
+  tube(x,2.119,-.85,.048,.012,'alloy',16)
+  tube(x,2.087,-.85,.024,.012,'carbon',16)
+  stripe(x,2.077,-.843,.007,.009,.023,'lamp')
 export('Cockpit')
 if '--ship-only' in __import__('sys').argv:
  raise SystemExit(0)

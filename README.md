@@ -30,12 +30,23 @@
 
 地圖只為當前天體繪製，使用模型的星心緯度和東經。已有影像的天體沿用合成貼圖，其他天體標示「模型經緯網」。小天體的形狀、自轉軸和經度起點可能採近似值。大氣、雲帶和風暴也會使實際視野與底圖有差異。深空區域航點沒有地表地圖。
 
-## 六個指定觀測點
+## 試飛土衛六與海王星
+
+按 **M** 搜尋「**甲烷雨**」，點「土衛六」後會自動選好「海岸甲烷雨」。按「星際穿梭」到海岸上方 6 km，再按 **C**，從弧形艦橋舷窗看雨滴滑落。按 **R** 可看模擬雨勢和正下方的雷達分類。按 **G** 切到「麗姬亞海」或「克拉肯海」看海岸全貌。地圖上的深藍色代表雷達推定的液態烴區域。
+
+搜尋「**大黑斑**」後點「海王星」，先遠觀，再按 **G** 選「南緣伴雲」飛到雲頂上方 34 km。按 **R** 可看風速與雲流強度。這一帶以航海家二號 1989 年飛越時的景象為原型，[哈伯望遠鏡在 1994 年已看不到當年的大黑斑](https://science.nasa.gov/missions/hubble/hubble-tracks-the-lifecycle-of-giant-storms-on-neptune/)。
+
+## 十一個指定觀測點
 
 按 **M** 選天體，在「觀測位置」選下列地點，再選「星際穿梭」或有速度上限的自動駕駛。進場時會繞到指定地點上方。畫面標示「觀測增亮」時會補光，方便查看夜側地形和極區。
 
 | 天體 | 觀測位置 | 停留高度 | 畫面依據 |
 | --- | --- | ---: | --- |
+| 土衛六 | 麗姬亞海 | 525 km | [Ligeia Mare](https://planetarynames.wr.usgs.gov/Feature/14400) 取北緯 79.7°、東經 112.1° |
+| 土衛六 | 克拉肯海 | 1,150 km | [Kraken Mare](https://planetarynames.wr.usgs.gov/Feature/14399) 取北緯 68°、東經 50° |
+| 土衛六 | 海岸甲烷雨 | 6 km | 麗姬亞海南岸，依[甲烷循環](https://science.nasa.gov/photojournal/titan-lakes/)設計的虛構雨區 |
+| 海王星 | 大黑斑 · 1989 | 11,400 km | [南緯 22.5°](https://science.nasa.gov/photojournal/neptune-through-a-clear-filter/)，寬度約為[地球直徑](https://science.nasa.gov/mission/voyager/fact-sheet/) |
+| 海王星 | 南緣伴雲 | 34 km | [伴隨風暴的白色雲帶](https://science.nasa.gov/photojournal/neptune-3/)，位置與雲流示意 |
 | 木衛一 | 佩雷火山 | 365 km | [航海家 1 號的傘狀噴發柱](https://science.nasa.gov/photojournal/eruption-of-pele/)，高約 300 km。依 [USGS 中心座標](https://planetarynames.wr.usgs.gov/Feature/4638) 將西經 255.28° 換為東經 104.72°，南緯 18.71° 近似為星心緯度 |
 | 土衛二 | 南極冰泉 | 150 km | [卡西尼號觀測的噴流](https://science.nasa.gov/resource/bursting-at-the-seams-the-geyser-basin-of-enceladus/)與[四道虎紋裂隙](https://science.nasa.gov/mission/cassini/science/enceladus/) |
 | 火星 | 奧林帕斯山 | 535 km | MOLA 地形與山頂破火山口，[USGS 座標](https://planetarynames.wr.usgs.gov/Feature/4453) |
@@ -52,6 +63,12 @@
 一般遠觀、近飛和指定高度優先從來向一側抵達，可能遇上夜面。高速自駕在末段逐步收小減速力，抵達前以有限角速度調整觀測姿態。按 **P** 可取消自駕。穿梭退出時不再用全畫面白光遮蓋轉向。
 
 高速視覺只對遙遠的背景星空做簡化光行差與色移。太陽球體、光暈、行星和導航框共用幾何視線，避免單一光源分離。這項取捨保留瞄準方向，未計算整個場景的相對論影像或光行時延遲。
+
+### 雷達與氣象模型的限制
+
+- 土衛六北極底圖依 [Cassini RADAR PIA17655](https://science.nasa.gov/photojournal/titans-north/)（NASA/JPL-Caltech/ASI/USGS，2004–2013 年資料）提取。取原始 5000 × 4891 JPEG 的經緯網估算北極立體投影，兩像素一格，僅截取北緯約 56° 以北。用 [轉換腳本](tools/titan.js) 依藍色與黃褐色區分湖海和陸地。灰階參考線、影像邊界與未覆蓋區可能造成錯分或缺值。將 USGS 西經換成東經，以星心緯度近似原緯度。海岸、地表粗糙度與湖面反光包含程序細節，不提供測高或海深。碰撞仍用原來的三軸橢球。第一次接近才下載約 506 KB 的壓縮雷達網格，失敗時保留原雲層並提示。
+- [土衛六的霧霾遮蔽可見光](https://science.nasa.gov/saturn/moons/titan/facts/)。遊戲為了看清海岸而疊加雷達分類和增亮效果。局部陣雨隨距離、高度和時間變化。雨絲、玻璃水滴、打在艦體上的聲音、配樂與海王星流雲都屬演繹。風暴以模型東經 18° 對齊既有貼圖，沿天體自轉，沒有預測實際風暴漂移或壽命。感測器中的雨勢和雲流百分比為遊戲內相對強度。
+- 重新製作北極分類網格時，把原尺寸 JPEG 存成 `PIA17655.jpg`，在可用 sharp 0.34.5 的環境執行 `node tools/titan.js PIA17655.jpg`。一般遊戲建置使用現成的 `titan-north.bin`。
 
 ## 先試一趟慣性飛行
 
@@ -119,6 +136,8 @@
 - 火星兩處區域的陰影和配色取自同一資料集的每度 128 格半徑圖。只在接近時載入。以 `node tools/mars-detail.js <資料夾>` 從 `megr44n180hb.img` 和 `megr00n270hb.img` 重新轉出，僅此離線轉檔需安裝 sharp 0.34.5。局部坡度著色經過對比增強，不會提高碰撞網格解析度。
 - 三個全球網格皆為 2880 × 1440，每格 0.125°，高程單位 100 m。低空網格、導航高度和碰撞使用相同來源。渲染三角形和雙線性取樣仍會有差異，細粒表面為程序細節。其餘天體尚未套用實測高程。氣體與電漿模型參考 [NASA 地球大氣](https://science.nasa.gov/earth/earth-atmosphere/earths-atmosphere-a-multi-layered-cake/)、[氣體巨行星](https://science.nasa.gov/resource/gas-giant-interiors-2003/) 和 [太陽](https://science.nasa.gov/sun/facts/)。
 - [回歸測試與已知限制](TESTING.md) 記錄本次驗證範圍。
+
+新版 Blender 模型在船尾加入有深度的雙引擎噴嘴、環形護罩和分片外殼。艦橋增設弧形玻璃、白色窗柱、連續窗眉和儀器遮光罩。雨滴著色器以玻璃模型座標定位。玻璃反光為簡化高光，沒有追蹤整個艦橋的鏡像。
 
 ## 模型、影像與工具
 

@@ -329,6 +329,9 @@ select,#alt,#value{border:1px solid #91b8d745;background:#0d1c2e;color:#eaf4ff;b
 .mapLabel{font-size:13px;color:#adc6df;letter-spacing:.14em}
 .mapLabel:not(:first-child){margin-top:10px}
 #mapSites:empty{display:none}
+.flightChoices #mapSites button{flex-direction:column;gap:2px;height:47px;min-width:0;letter-spacing:.01em}
+#mapSites button small{font:11px Mono,sans-serif;color:#b0c4d7}
+@media(max-height:640px){.flightChoices #mapSites button{height:35px}}
 #mapSites button{font-size:13px;height:36px;color:#a0e8fa}
 .mapModes{font-size:13px;padding:7px 0}
 #localDrive{width:56%;font-size:inherit;padding:5px 7px;min-height:32px}

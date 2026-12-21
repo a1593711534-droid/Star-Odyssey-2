@@ -2,7 +2,9 @@ import * as T from 'three'
 import {displays} from './bridge.js'
 import {terrainSurface} from './terrain.js'
 import {plumeCloud} from './plumes.js'
-import {axes,halfDepth,surveyFor} from './environment.js'
+import {altitude,axes,halfDepth,surveyFor,vortexCenter,vortexEast,vortexNorth,vortexRadii} from './environment.js'
+import {gridWidth,loadPolar} from './polar.js'
+import {methaneRain,windscreen} from './rain.js'
 import {instruments,surfaceFinish} from './instruments.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {V,up,minus,deg,C,AU,clamp} from './system.js'
@@ -126,7 +128,7 @@ export async function createView(canvas,sys,f){
  let geom=Object.fromEntries(kit.children.map(o=>[o.name,o.geometry]))
  let sU=uniforms({travel:V(),tm:0,aspect:1,focus:.5,att:new T.Matrix3(),stars,effect:0,warp:0,sun:V(),sunR:0,zenith:V(),airTint:V(),heightKm:0,airLevel:0,cloudBase:0,cloudDepth:1,cloudCover:0,submerged:0})
  let back=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:sU,vertexShader:quadV,fragmentShader:skydome,depthWrite:false,depthTest:false}))
- sU.storm={value:0};sU.lightning={value:0}
+ for(const name of ['storm','lightning','iceJet','methane','enhance'])sU[name]={value:0}
  back.frustumCulled=false;back.renderOrder=-10;sky.add(back)
  let pinpoints=skyStars(sky)
  let flare=spriteMap(),lod=new Map(),markers=new Map()
@@ -137,7 +139,7 @@ export async function createView(canvas,sys,f){
  bay.add(hull,interior,keyLight,fill,rim,new T.HemisphereLight(0xc5d8f5,0x49546b,1.06))
  let lightCraft=surfaceFinish(renderer,bay,hull,interior),scanner=instruments(world,sys)
  hull.scale.setScalar(.001);interior.scale.setScalar(.001)
- let lcd=displays(interior)
+ let lcd=displays(interior),glass=windscreen(interior)
  const chart=new T.Group()
  chart.position.set(0,-.64,5);interior.add(chart)
  for(let i=1;i<=5;i++){
@@ -178,13 +180,16 @@ export async function createView(canvas,sys,f){
   }
  })
  let dust=cockpitDust(bay,new T.IcosahedronGeometry(1,0))
+ const rain=methaneRain(world,mobile,rng(867))
  function bodyView(b){
   let g=new T.Group(),[strength,tint]=air[b.id]||[0,b.color]
-  let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:b.id=='Jupiter'?6:!b.map?3:(strength<.3?4:0)
+  let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:b.id=='Jupiter'?6:b.id==='Titan'?7:b.id==='Neptune'?8:!b.map?3:(strength<.3?4:0)
   let u=uniforms({near:0,moon:b.id==='Moon'?1:0,terrain:b.dem?1:0,tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
   u.survey={value:0};u.topography={value:earth};u.tile={value:V()}
   u.vent={value:b.id==='Io'?1:b.id==='Enceladus'?2:0}
-  for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover','storm','lightning'])u[name]=sU[name]
+  for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover','storm','lightning','iceJet','methane','enhance'])u[name]=sU[name]
+  Object.assign(u,uniforms({radarBlend:0,figure:axes(b),stormCenter:vortexCenter,stormEast:vortexEast,stormNorth:vortexNorth,
+   stormScale:new T.Vector2(b.r/vortexRadii[0],b.r/vortexRadii[1])}))
   let geo=geom.Globe
   if(!b.map&&!b.shape&&b.r<230)geo=geom['Rock'+(b.group=='comet'?5:Math.abs([...b.id].reduce((n,x)=>n+x.charCodeAt(0),0))%5)]
   let body=new T.Mesh(geo,new T.ShaderMaterial({uniforms:u,vertexShader:surfaceV,fragmentShader:surface}))
@@ -222,7 +227,21 @@ export async function createView(canvas,sys,f){
    g.position.copy(rel);g.scale.setScalar(b.r)
    u.tm.value=tm;u.near.value=f.environment?.b===b?clamp((1.16-rel.length()/b.r)/.13):0
    const site=b===f.target&&surveyFor(b,f.observation)
-   u.survey.value=b===f.target&&f.mapSite?.light?.68:site?clamp(2-(rel.length()-b.r)/site.h):0
+   u.survey.value=b===f.target&&f.mapSite?.light?.68:site?clamp(2-altitude(b,f.pos)/site.h):0
+   if(b.id==='Titan'&&rel.length()<b.r*6){
+    if(!b.radar&&!b.loadingRadar&&tm>=(this.retryAt||0)){
+     this.retryAt=tm+60
+     loadPolar(b)
+    }
+    if(b.radar&&!this.polar){
+     const t=this.polar=new T.DataTexture(b.radar,gridWidth,gridWidth,T.RedFormat)
+     t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter
+     t.needsUpdate=true
+     u.topography.value=t
+    }
+   }
+   // Radar visibility is independent of the local map's night boost.
+   if(this.polar)u.radarBlend.value=clamp((1600-altitude(b,f.pos))/400)
    if(b.id==='Mars'&&b.dem&&rel.length()<b.r+1250){
     const n=rel.clone().negate().normalize().applyQuaternion(b.rotation.clone().invert())
     const lon=(360-Math.atan2(n.z,n.x)/deg)%360,lat=Math.asin(n.y)/deg
@@ -261,6 +280,7 @@ export async function createView(canvas,sys,f){
  }
  resize();addEventListener('resize',resize)
  const temp=V(),camQ=new T.Quaternion(),weye=V()
+ const amber=new T.Color(0xffaf68),daylight=keyLight.color.clone(),cool=fill.color.clone(),edge=rim.color.clone()
  let surveyTilt=0
  function draw(dt){
   frame++;tm+=dt
@@ -288,6 +308,10 @@ export async function createView(canvas,sys,f){
   sU.storm.value=env?.storm||0
   sU.lightning.value=env?.lightning||0
   sU.airLevel.value=0
+  sU.methane.value=env?.b.id==='Titan'?clamp((42-env.h)/23):0
+  sU.iceJet.value=env?.jet||0
+  const survey=env?.b===f.target&&surveyFor(f.target,f.observation)
+  sU.enhance.value=env?.b!==f.target?0:f.mapSite?.light?.68:survey?clamp(2-env.h/survey.h):0
   if(env&&(env.rho||env.solar)){
    const b=env.b,h=env.h
    sU.zenith.value.copy(f.pos).sub(b.p).normalize()
@@ -300,7 +324,7 @@ export async function createView(canvas,sys,f){
   }
   sU.tm.value=tm;sU.aspect.value=camera.aspect
   sU.effect.value=f.mode=='warp'?w:Math.max(k,w);sU.warp.value=w
-  pinpoints.material.opacity=1-sU.effect.value
+  pinpoints.material.opacity=(1-sU.effect.value)*(1-Math.max(sU.methane.value,sU.iceJet.value))
   let inside=null
   if(frame%120==0){
    // Keep shared meshes and the launch textures. Release maps for previous flybys.
@@ -316,6 +340,7 @@ export async function createView(canvas,sys,f){
      if(o.material)o.material.dispose()
      if(o.isPoints)o.geometry.dispose()
     })
+    v.polar?.dispose()
     v.terrain?.dispose();world.remove(v.g);lod.delete(b)
    }
    for(let [name,promise] of textures){
@@ -340,6 +365,8 @@ export async function createView(canvas,sys,f){
    }else if(m)m.visible=false
   }
   dust(inside,f,tm)
+  rain(f,camera,dt)
+  glass(dt,env)
   scanner.draw(f,tm)
   interior.visible=cab;hull.visible=!cab
   interior.position.set(0,.030,-.059).applyQuaternion(f.att)
@@ -347,6 +374,10 @@ export async function createView(canvas,sys,f){
   chart.rotation.y=tm*.12
   if(cab)lcd(f,tm)
   keyLight.position.copy(sU.sun.value)
+  const fog=sU.methane.value
+  keyLight.color.copy(daylight).lerp(amber,fog)
+  fill.color.copy(cool).lerp(amber,.78*fog)
+  rim.color.copy(edge).lerp(amber,.91*fog)
   rim.position.set(4,4,-5).applyQuaternion(f.att)
   fill.position.set(-6,3,4).applyQuaternion(f.att)
   for(let {jet,glows,size,z} of engines){

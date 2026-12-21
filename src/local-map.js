@@ -1,14 +1,27 @@
 import {deg,clamp,duration,range} from './system.js'
-import {surveys} from './environment.js'
+import {surveys,surfaceNormal} from './environment.js'
+import {loadPolar,radarAt} from './polar.js'
 import {underShip,coordinates,mapPoint,geoLabel,relativePoint,localPlan,wrapLon} from './local-route.js'
 
 const $=id=>document.getElementById(id)
 const shortcuts={PageUp:'north',PageDown:'south',KeyI:'up',KeyK:'down',KeyZ:'west',KeyX:'east'}
 const pixel=({lon,lat},w,h)=>[(lon+180)*w/360,(90-lat)*h/180]
+function polarMap(grid){
+ const c=document.createElement('canvas')
+ c.width=1440;c.height=144
+ const ctx=c.getContext('2d'),layer=ctx.createImageData(c.width,c.height)
+ for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){
+  const n=surfaceNormal({lat:90-(y+.5)/4,lon:(x+.5)/4-180})
+  const r=radarAt(grid,n)
+  if(r)layer.data.set(r>175?[9,64,91,255]:[r+120,r+68,r+4,255],4*(x+y*c.width))
+ }
+ ctx.putImageData(layer,0,0)
+ return c
+}
 export function localMap(f,fly,notify){
  const root=$('localMap'),canvas=$('localChart'),ctx=canvas.getContext('2d')
  const plate=document.createElement('canvas'),bg=plate.getContext('2d')
- let body,current,cursor,selection,image,shade,revision=0,level='keep'
+ let body,current,cursor,selection,image,shade,polar,revision=0,level='keep'
  const drive=()=>$('localDrive').value
  const place=key=>relativePoint(current,key)
  function preview(point,alt=level){
@@ -68,6 +81,7 @@ export function localMap(f,fly,notify){
   grad.addColorStop(0,'#102c48');grad.addColorStop(.5,'#234968');grad.addColorStop(1,'#102c48')
   bg.fillStyle=grad;bg.fillRect(0,0,w,h)
   if(image)bg.drawImage(image,0,0,w,h)
+  if(polar)bg.drawImage(polar,0,0,w,h*.2)
   if(shade)bg.drawImage(shade,0,0,w,h)
   bg.font=(w<500?'10':'12')+'px Mono, sans-serif'
   bg.textAlign='center';bg.textBaseline='middle'
@@ -93,7 +107,7 @@ export function localMap(f,fly,notify){
    bg.beginPath();bg.arc(x,y,r+3,0,Math.PI*2);bg.strokeStyle=color;bg.lineWidth=1;bg.stroke()
   }
   for(const site of Object.values(surveys[body.id]||{})){
-   if(site.lat<90&&(body.dem||site.focus))marker({...site,lon:wrapLon(site.lon)},'#ffd38b',3)
+   if(site.lat<90&&(body.id!=='Mars'||body.dem))marker({...site,lon:wrapLon(site.lon)},'#ffd38b',3)
    if(site.focus?.lat===-90){
     const x=w/2
     bg.beginPath();bg.moveTo(x,h);bg.lineTo(x-6,h-9);bg.lineTo(x+6,h-9)
@@ -104,7 +118,7 @@ export function localMap(f,fly,notify){
   preview(cursor,selection)
  }
  function close(){
-  root.hidden=true;revision++;image=shade=body=null
+  root.hidden=true;revision++;image=shade=body=polar=null
   canvas.width=plate.width=1
  }
  function launch(point,alt=level){
@@ -124,7 +138,9 @@ export function localMap(f,fly,notify){
   for(const site of Object.values(surveys[body.id]||{})){
    if(body.id==='Mars'&&!body.dem)continue
    const btn=document.createElement('button')
-   btn.textContent=site.name+(site.focus?' 側觀':'')+' · '+range(site.h)
+   btn.textContent=site.name+(site.focus?' 側觀':'')
+   const height=document.createElement('small')
+   height.textContent=range(site.h);btn.append(height)
    btn.onpointerenter=()=>preview(site,site.h)
    btn.onclick=()=>launch(site,site.h)
    $('mapSites').append(btn)
@@ -132,11 +148,18 @@ export function localMap(f,fly,notify){
   root.hidden=false;image=null;shade=daylight()
   draw();canvas.focus({preventScroll:true})
   if(!body.map)return
+  if(body.id==='Titan')loadPolar(body).then(data=>{
+   if(ticket!==revision)return
+   polar=data?polarMap(data):null
+   $('mapQuality').textContent=data?'北極雷達合成 · 藍色為湖海':'北極雷達未載入 · 僅顯示雲層'
+   draw()
+  })
   const bitmap=new Image()
   bitmap.onload=()=>{
    if(ticket!==revision)return
    image=bitmap
-   $('mapQuality').textContent=body.id==='Sun'?'光球示意圖':Object.values(surveys[body.id]||{}).some(s=>s.focus)?'橙色噴發區 · 金色側觀點':'合成底圖 · 深色為夜側'
+   if(body.id==='Neptune')$('mapQuality').textContent='1989 年風暴重建 · 金色觀測點'
+   else if(body.id!=='Titan')$('mapQuality').textContent=body.id==='Sun'?'光球示意圖':Object.values(surveys[body.id]||{}).some(s=>s.focus)?'橙色噴發區 · 金色側觀點':'合成底圖 · 深色為夜側'
    draw()
   }
   bitmap.onerror=()=>{if(ticket===revision)$('mapQuality').textContent='底圖未載入 · 模型經緯網'}

@@ -1,7 +1,7 @@
 import {authority,gravity,correct,approachProfile,G0,TRIM} from './drive.js'
 import {Quaternion,Matrix4} from 'three'
 import {localMotion,localPlan,underShip,coordinates} from './local-route.js'
-import {V,C,up,clamp,smooth,minus} from './system.js'
+import {V,C,up,clamp,smooth,minus,deg} from './system.js'
 import {axes,radius,fluid,sample,targetHeight,ringZone,halfDepth,ringMotion,surveyFor,surfaceNormal} from './environment.js'
 export const gears=[0,500/3600,1,10,100,1000,.01*C,.1*C,.5*C,C,2*C,3*C,4*C,5*C]
 export function throttle(g){
@@ -94,6 +94,12 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
     const ray=v.clone().addScaledVector(normal,radius(target,normal)+site.focus.h)
     // Aim the ship low enough for the vent to clear the bridge sill.
     return look(ray,normal).multiply(new Quaternion().setFromAxisAngle(up,-.065)).multiply(new Quaternion().setFromAxisAngle(right,site.focus.pitch))
+   }
+   if(site.bearing!==undefined){
+    const radial=v.clone().normalize().negate()
+    const east=V().crossVectors(target.axis,radial).normalize()
+    const course=V().crossVectors(radial,east).applyAxisAngle(radial,-site.bearing*deg)
+    return look(course,radial).multiply(new Quaternion().setFromAxisAngle(right,site.pitch))
    }
    if(transit)return localPose(v)
    const north=site.lat===90?right:target.axis
@@ -258,7 +264,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   const incoming=arrivalSide(target,pos,setting==='wide'&&target!==ref)
   site=surveyFor(target,setting)
   goal=site?surfaceNormal(site).applyQuaternion(target.rotation):incoming
-  route=site?surveyPath(target,incoming,goal,site.focus?fixedHeight:0):[]
+  route=site?surveyPath(target,incoming,goal,fixedHeight):[]
   legCount=route.length
   gate=!site&&!!(target.shape||target.dem)&&fixedHeight<envelopeOf(target)-target.r+8&&pos.distanceTo(target.p)>envelopeOf(target)+10
   trip=pos.distanceTo(route.length?target.p.clone().add(route[0]):endpoint())

@@ -8,11 +8,12 @@ const browser=await chromium.launch({channel:'msedge',headless:true})
 try{
  const page=await browser.newPage()
  await page.addScriptTag({content:bundle.outputFiles[0].text})
- for(const id of ['Io','Enceladus']){
+ for(const id of ['Io','Enceladus','Titan','Neptune']){
   const metrics=await page.evaluate(async id=>{
    const rate=44100,ctx=new OfflineAudioContext(2,rate*25,rate)
    const audio=music.soundtrack(()=>ctx)
    const f={ref:{id},holding:true,free:false,speed:0,residual:0,mode:'manual',effort:{x:0,length:()=>0},warp:0,shield:0}
+   f.environment={rain:id==='Titan'?.9:0,jet:id==='Neptune'?.95:0}
    audio.enable(true)
    audio.update(f,true)
    // Stop the audio clock at regular intervals to exercise the scheduler,

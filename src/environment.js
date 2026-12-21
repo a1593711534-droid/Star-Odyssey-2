@@ -1,4 +1,4 @@
-import {clamp,minus,V,deg} from './system.js'
+import {clamp,minus,V,deg,smooth} from './system.js'
 
 // Body-fixed planetocentric coordinates, east-positive. The polar surveys
 // frame the whole circulation system, not a point inside the upper clouds.
@@ -12,13 +12,45 @@ export const surveys={
   valles:{name:'水手號峽谷',lat:-13.74,lon:300.8,h:305}
  },
  Jupiter:{north:{name:'北極氣旋群',lat:90,lon:0,h:25000}},
- Saturn:{north:{name:'北極六角風暴',lat:90,lon:0,h:41000}}
+ Saturn:{north:{name:'北極六角風暴',lat:90,lon:0,h:41000}},
+ Titan:{
+  ligeia:{name:'麗姬亞海',alias:'Ligeia Mare 利蓋亞海',lat:79.7,lon:112.1,h:525},
+  kraken:{name:'克拉肯海',alias:'Kraken Mare',lat:68,lon:50,h:1150},
+  rain:{name:'海岸甲烷雨',alias:'methane rain',lat:77.18,lon:119.3,h:6,bearing:27,pitch:-.37}
+ },
+ Neptune:{
+  dark:{name:'大黑斑 · 1989',alias:'Great Dark Spot',lat:-22.5,lon:18,h:11400},
+  cirrus:{name:'南緣伴雲',alias:'高空冰雲 cirrus',lat:-30,lon:21,h:34,bearing:86,pitch:-.19}
+ }
 }
 export const surveyFor=(b,setting)=>surveys[b.id]?.[setting]
 export const plumeSite=b=>b.id==='Io'?surveys.Io.pele:b.id==='Enceladus'?surveys.Enceladus.jets:null
 export function surfaceNormal({lat,lon}){
  const a=lat*deg,l=lon*deg
  return V(Math.cos(a)*Math.cos(l),Math.sin(a),-Math.cos(a)*Math.sin(l))
+}
+
+// Kilometres on the unit sphere's local tangent plane. The vortex longitude
+// registers the historic model with our texture, not an ephemeris prediction.
+export const vortexCenter=surfaceNormal(surveys.Neptune.dark)
+export const vortexEast=V().crossVectors(V(0,1,0),vortexCenter).normalize()
+export const vortexNorth=V().crossVectors(vortexCenter,vortexEast)
+export const vortexRadii=[6300,3250]
+const rainCenter=surfaceNormal(surveys.Titan.rain)
+export function weatherAt(b,n,h,seconds){
+ const d=n.clone().applyQuaternion(b.rotation.clone().invert())
+ if(b.id==='Titan'){
+  const km=d.distanceTo(rainCenter)*b.r
+  const front=smooth((168-km)/116)*smooth((19-h)/11)
+  return {rain:front*(.72+.16*Math.sin(seconds*.43)+.12*Math.sin(seconds*.77))}
+ }
+ if(b.id==='Neptune'&&d.dot(vortexCenter)>0){
+  const x=d.dot(vortexEast)*b.r/vortexRadii[0],y=d.dot(vortexNorth)*b.r/vortexRadii[1]
+  const r=Math.hypot(x,y)
+  const edge=Math.exp(-((r-1)**2)*8)
+  return {edge,jet:edge*smooth((120-h)/72)}
+ }
+ return {}
 }
 
 // Geometry in kilometres. The gas giants use the same oblate reference as the renderer.
@@ -104,6 +136,7 @@ export function ringMotion(zone,ref,course,speed){
 export function sample(b,p,velocity,seconds){
  const h=altitude(b,p),n=minus(p,b.p).normalize(),profile=profiles[b.id],solar=b.id==='Sun'
  let wind=0,rho=0,pressure=0,buffet=0,load=0,storm=0,lightning=0
+ const {rain=0,jet=0}=b.id==='Titan'||b.id==='Neptune'?weatherAt(b,n,h,seconds):{}
  const flow=V().crossVectors(b.axis,n)
  const lat=b.axis.dot(n),cell=.5+.5*Math.sin(lat*76+seconds*.19+5*n.x)*Math.cos(n.z*97-seconds*.1)
  if(profile){
@@ -118,10 +151,20 @@ export function sample(b,p,velocity,seconds){
    lightning=storm*Math.exp(-(((phase-2.1)/.19)**2))
    wind*=1+.3*storm
   }
+  if(b.id==='Neptune'){
+   wind=Math.min(560,wind*.76+jet*(185+65*cell))
+   flow.normalize()
+  }
+  if(b.id==='Titan'){
+   wind*=.08+.92*clamp(h/45)
+   flow.normalize()
+  }
   const relative=velocity.clone().addScaledVector(flow,-wind*.001).length()
   buffet=clamp(rho*4)*cell*clamp(relative*.8)*clamp(w/90)
   load=clamp(Math.sqrt(rho)*relative**3/65)
  }else if(solar)load=clamp((b.r/(b.r+Math.max(0,h)))**2)
  let kind=solar?'光球電漿':storm?'雷暴雲帶':fluid(b)?'雲頂壓力層':profile?'大氣':b.dem?'LOLA 月面':'無顯著大氣'
- return {b,h,kind,rho,pressure,wind,flow,buffet,load,storm,lightning,solar,depth:fluid(b)&&h<0}
+ if(rain>.01)kind='甲烷陣雨'
+ if(jet>.1)kind='暗斑高速雲流'
+ return {b,h,kind,rho,pressure,wind,flow,buffet,load,storm,lightning,rain,jet,solar,depth:fluid(b)&&h<0}
 }

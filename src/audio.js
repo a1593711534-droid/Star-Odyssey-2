@@ -1,10 +1,22 @@
 import {clamp} from './system.js'
-import {plumeSite} from './environment.js'
+
 import {G0} from './drive.js'
 
-// Four phrases in 6/8. The two observation scores share D and A, so the
+// Four phrases in 6/8. The observation scores share D and A, so the
 // navigation cue can ring out across the first bar of either arrangement.
 const themes={
+ Titan:[
+  [38,45,53,60,64,[69,72,69,64]],
+  [34,41,53,57,62,[65,69,72]],
+  [31,43,50,58,65,[70,69,65,62]],
+  [33,45,52,59,62,[64,62,57]]
+ ],
+ Neptune:[
+  [26,45,52,57,64,[74,81,76,73]],
+  [29,41,48,57,60,[72,69,76]],
+  [31,43,50,57,62,[74,76,81,79]],
+  [28,40,47,54,62,[71,73,69]]
+ ],
  Io:[
   [38,45,50,53,57, [62,65,64,57]],
   [34,41,50,53,57, [60,62,57]],
@@ -22,6 +34,31 @@ const hzOf=n=>440*2**((n-69)/12)
 export function soundtrack(createContext=()=>new AudioContext()){
  let stress,wind,ctx,output,send,noise,engine,drive,rumble,air,next=0,bar=0,active=false,lastDischarge=-10
  let scene,jetPan,cabin,ventilation,trim,previousLoad=0
+ let drops,glass
+ // Stereo impact bed. Each drop excites two rapidly decaying modes of
+ // the canopy. Generate the buffer only on entering the first rain cell.
+ function rainBed(){
+  const rate=ctx.sampleRate,duration=7
+  const buffer=ctx.createBuffer(2,rate*duration,rate)
+  for(let side=0;side<2;side++){
+   const channel=buffer.getChannelData(side)
+   for(let i=0;i<2800;i++){
+    const start=Math.floor(Math.random()*channel.length)
+    const weight=Math.random()**4
+    const pitch=(500+Math.random()*2100)*(1-.48*weight)*Math.PI*2
+    for(let j=0;j<rate*.036;j++){
+     const t=j/rate,u=t*pitch
+     const sound=Math.sin(u)+.55*Math.sin(u*1.47)+.7*(Math.random()-.5)
+     channel[(start+j)%channel.length]+=sound*(.025+.15*weight)*Math.exp(-t*(370-220*weight))
+    }
+   }
+  }
+  const impacts=ctx.createBufferSource()
+  impacts.buffer=buffer;impacts.loop=true
+  glass=ctx.createBiquadFilter();glass.type='lowpass'
+  drops=ctx.createGain();drops.gain.value=0
+  impacts.connect(glass).connect(drops).connect(output);impacts.start()
+ }
  function source(f,type,level,to){
   let osc=ctx.createOscillator(),vol=ctx.createGain()
   osc.type=type;osc.frequency.value=f;vol.gain.value=level
@@ -122,7 +159,7 @@ export function soundtrack(createContext=()=>new AudioContext()){
   }
  }
  function surveyMusic(id,at){
-  const ice=id==='Enceladus',beat=ice?.82:.68
+  const ice=id==='Enceladus',beat=({Enceladus:.82,Titan:.95,Neptune:.76,Io:.68})[id]
   const phrase=themes[id][bar%4],notes=phrase[5]
   for(let i=0;i<5;i++){
    const hz=hzOf(phrase[i]),pan=(i-2)*.3
@@ -130,13 +167,24 @@ export function soundtrack(createContext=()=>new AudioContext()){
    tone(hz*.998,at+i*.11,beat*8,.023,beat*1.8,'triangle',hz,-pan)
   }
   // Glassy overtones above the ice, slow bass pulses under the volcano.
-  if(!ice)for(const step of [0,3,4.5]){
+  if(id==='Io')for(const step of [0,3,4.5]){
    const hz=hzOf(phrase[0])*.5
    tone(hz*2.6,at+step*beat,1.4,step?.066:.107,.026,'sine',hz)
   }
   notes.forEach((note,i)=>{
    const hz=hzOf(note),pan=Math.sin(bar*1.57+i*2.1)*.6
    const t=at+[0,2,3,4.5][i]*beat
+   if(id==='Titan'){
+    tone(hz,t,3.8,.058,.014,'sine',hz*.998,pan)
+    tone(hz*2.98,t,1.1,.014,.005,'sine',hz*2.96,-pan)
+    tone(hz*.5,t+beat*.75,2.2,.024,.11,'sine',hz*.501,-pan)
+    return
+   }
+   if(id==='Neptune'){
+    tone(hz*.49,t,4.6,.048,1.1,'triangle',hz*.5,pan)
+    tone(hz*.997,t+.17,4.4,.048,.95,'sine',hz,-pan)
+    return
+   }
    tone(hz,t,ice?3.6:2.8,.051,ice?.019:.31,'sine',hz,pan)
    if(ice)tone(hz*2.007,t,.96,.016,.011,'sine',hz*2.004,-pan)
    else tone(hz*.5,t,2.5,.029,.24,'triangle',hz*.499,-pan)
@@ -146,7 +194,12 @@ export function soundtrack(createContext=()=>new AudioContext()){
  function update(f,bridge=false){
   if(!active)return
   let t=ctx.currentTime,power=clamp(Math.log10(f.speed+1)/6)
-  let env=f.environment,windLevel=(env?.buffet||0)+.18*(env?.storm||0)
+  let env=f.environment,windLevel=(env?.buffet||0)+.18*(env?.storm||0)+.32*(env?.jet||0)+.12*(env?.rain||0)
+  if(env?.rain>.01&&!drops)rainBed()
+  if(drops){
+   glass.frequency.setTargetAtTime(bridge?1350:4800,t,.18)
+   drops.gain.setTargetAtTime((env?.rain||0)*(bridge?.64:.38),t,.24)
+  }
   if(env?.lightning>.13&&t-lastDischarge>2){
    lastDischarge=t
    wash(205,.72,2.3,.24,50)
@@ -170,7 +223,7 @@ export function soundtrack(createContext=()=>new AudioContext()){
   drive.vol.gain.setTargetAtTime(.007+.056*power+.03*strain,t,.18)
   air.frequency.setTargetAtTime(115+power*420+f.warp*1100+strain*360,t,.16)
   rumble.gain.setTargetAtTime(.045+power*.08+f.warp*.18+strain*.16,t,.14)
-  const destination=f.holding&&plumeSite(f.ref)?f.ref.id:null
+  const destination=f.holding&&themes[f.ref.id]?f.ref.id:null
   if(destination!==scene){
    scene=destination;bar=0
    if(scene)next=t+.72
