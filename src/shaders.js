@@ -147,7 +147,7 @@ void main(){
  }else if(storm>0.||iceJet>0.){
   c=mix(c,stormDeck(dir,c),storm>0.?1.:iceJet);
  }else if(airLevel>.0001){
-  float h=dot(zenith,dir),light=smoothstep(-.22,.36,dot(zenith,sun));
+  float h=dot(zenith,dir),light=max(.55*enhance,smoothstep(-.22,.36,dot(zenith,sun)));
   float optical=airLevel*(.24+1./(.055+max(0.,h)));
   vec3 haze=mix(airTint,vec3(.9,.92,1.),.7*exp(-abs(h)*7.))*(.025+.82*light);
   haze+=vec3(1.,.75,.44)*pow(max(0.,dot(dir,sun)),19.)*.62;
@@ -256,6 +256,34 @@ uniform sampler2D topography;
 `+worlds+`
 uniform vec3 tile;
 uniform float vent;
+uniform float radiusKm;
+uniform vec3 bow;
+// Body-fixed detail below the map resolution. The DEM defines the actual
+// surface. The optical texture must not feed back into radar clearance.
+vec3 lowAltitude(vec3 albedo,vec3 V,vec3 N,float sea,float nearGround){
+ vec3 km=pos*radiusKm;
+ vec2 st=km.xz+km.y*vec2(.45,.79);
+ float detail=1.-smoothstep(2.,15.,length(view));
+ float ridges=fb(st*vec2(2.1,5.9));
+ float fine=fb(st*35.+ridges*.7);
+ float gravel=n2(st*137.);
+ float banks=abs(ridges-.52);
+ float mottling=.57+.68*ridges+.19*fine+detail*(.52*(fine-.5)+.21*(gravel-.5));
+ vec3 land=albedo*mottling*(1.-.18*smoothstep(.04,.26,banks));
+ if(kind==2.&&sea>.001){
+  vec2 p=st*vec2(21.,65.);
+  float swell=fb(.28*p+vec2(tm*.24,-tm*.45));
+  float chop=fb(p+swell*2.+vec2(-tm*.5,tm*.93));
+  float glitter=n2(p*4.+vec2(tm*1.7,tm*.41));
+  float crest=smoothstep(.58,.81,.53*chop+.32*swell+.15*glitter)*detail;
+  float fresnel=pow(1.-clamp(dot(V,N)+.24*(chop-.5),0.,1.),4.);
+  vec3 seaColor=mix(vec3(.023,.14,.22),vec3(.08,.34,.42),swell*.55+chop*.45);
+  seaColor=mix(seaColor,vec3(.48,.67,.85),fresnel*.72);
+  seaColor+=vec3(.53,.71,.78)*crest+vec3(.36,.46,.55)*pow(glitter,12.)*detail;
+  land=mix(land,seaColor,sea);
+ }
+ return mix(albedo,land,nearGround);
+}
 void main(){
  #include <logdepthbuf_fragment>
  vec3 N=normalize(norm),V=normalize(view);
@@ -272,6 +300,8 @@ void main(){
   uv.x+=flow*tm*.000002;
  }
  vec3 base=texture2D(day,uv).rgb;
+ float low=terrain*(1.-smoothstep(5.,32.,length(view)));
+ float sea=0.;
  if(kind==7.&&radarBlend>0.&&normalize(pos).y>.81){
   base=methaneSeas(base,normalize(pos*figure),V,N,mu);
  }
@@ -302,9 +332,10 @@ void main(){
   float cover=texture2D(cloud,c).r;
   float shadow=texture2D(cloud,c+vec2(-.00032,.00012)).r;
   float isWater=smoothstep(.015,.084,base.b-base.r)*smoothstep(.02,.071,base.b-base.g);
+  sea=isWater;
   base=mix(base*vec3(1.03,1.08,1.06),base*vec3(.42,.83,1.12)+vec3(0.,.052,.19),isWater);
   base*=1.-shadow*.56;
-  cloudiness=clamp(cover*1.28,0.,1.);
+  cloudiness=clamp(cover*1.28,0.,1.)*smoothstep(3.,11.,heightKm+100.*(1.-near));
   base=mix(base,vec3(.96,.985,1.)*(.88+.24*(cover-shadow)),cloudiness);
   vec3 city=texture2D(night,uv).rgb;
   glow=pow(city,vec3(1.32))*vec3(1.45,1.13,.76)*(1.-cloudiness*.77)*(1.-smoothstep(-.24,.075,nd));
@@ -369,13 +400,13 @@ void main(){
   float k=(length(N+sun*h)-1.149)/1.26;
   if(h>0.&&k>0.&&k<1.)lit*=1.-.78*texture2D(ring,vec2(k,.5)).a;
  }
- // A labelled contrast-enhanced survey view keeps the night hemisphere
- // legible. Oblique virtual illumination reveals the slopes of the DEM.
- if(survey>0.){
-  float enhanced=terrain>.5?.84:.79;
-  lit=mix(lit,max(lit,enhanced),survey);
- }
- vec3 col=base*(vec3(.021,.03,.052)+1.13*lit*shade)+glow;
+ if(low>0.)base=lowAltitude(base,V,N,sea,low);
+ // Simulated low-light imaging preserves the terminator, eclipse shadows
+ // and daylight highlights. Only the unlit fraction gets extra signal.
+ float signal=lit*shade;
+ float deficit=max(0.,1.-signal);
+ signal+=survey*deficit*deficit*(.56+.12*mu+.16*relief);
+ vec3 col=base*(vec3(.021,.03,.052)+1.13*signal)+glow;
  if(air>0.){
   float haze=pow(edge,2.45)*.58+.052+.21*pow(edge,10.);
   float sunlit=smoothstep(-.38,.37,nd);
@@ -413,10 +444,10 @@ void main(){
     tau*=1.-alpha;
    }
    vec3 cloudColor=mix(tint,vec3(1.),kind==2.?.78:.34);
-   col=col*tau+cloudColor*energy*(.055+.93*dayAmount);
+   col=col*tau+cloudColor*energy*(.055+.93*max(.62*survey,dayAmount));
   }
-  float path=near*air*(1.-exp(-length(view)*(kind==2.?.013:.004)));
-  col=mix(col,tint*(.08+.8*dayAmount),path*.84);
+  float path=near*air*(1.-exp(-length(view)*(kind==2.?mix(.013,.065,airLevel):.004)));
+  col=mix(col,tint*(.08+.8*max(.55*survey,dayAmount)),path*.84);
  }
  if(kind==6.&&storm>0.)col=stormDeck(-V,col);
  if(kind==8.&&iceJet>0.)col=mix(col,stormDeck(-V,col),iceJet);
@@ -432,9 +463,38 @@ void main(){
   vec3 ochre=mix(vec3(.45,.23,.14),vec3(.94,.59,.36),smoothstep(-.08,.10,hill.r-hill.b));
   vec3 rock=mix(ochre,base,.28)*(.23+1.48*hill.g);
   rock*=.91+.17*fb(st*610.);
-  col=mix(col,rock*max(lit,.04),alpha*(.76+.24*survey));
+  col=mix(col,rock*max(signal,.04),alpha*(.76+.24*survey));
+ }
+ if(low>0.){
+  // Project a soft, ship-sized shadow only onto sunlit ground.
+  vec3 ground=cameraPosition-view;
+  vec3 miss=ground-sun*dot(ground,sun);
+  vec3 projected=bow-sun*dot(bow,sun);
+  float len2=dot(projected,projected);
+  float along=dot(miss,projected)/max(.0001,len2);
+  float blur=length(ground)*.006;
+  float width=.049+blur;
+  float core=length(miss-projected*clamp(along,-.094,.094));
+  float shadow=(1.-smoothstep(width*.64,width*1.33,core))*smoothstep(.03,.27,nd);
+  col*=1.-.64*shadow*(1.-smoothstep(1.,6.,length(ground)));
  }
  gl_FragColor=vec4(col,1.);
+}`
+// Animated bow shock on an elongated copy of the Blender globe, in ship
+// coordinates. The wake is unlit on the lee side and fades with heat.
+export const shockLayer=header+noise+`
+uniform float heat;
+void main(){
+ #include <logdepthbuf_fragment>
+ float rim=pow(1.-abs(dot(normalize(view),normalize(norm))),1.4);
+ float a=atan(pos.y,pos.x);
+ vec2 uv=vec2(a*5.,pos.z*3.-tm*4.);
+ float bands=fb(uv+fb(uv*.73));
+ float jet=smoothstep(.23,.78,bands);
+ float nose=1.-smoothstep(-.77,.9,pos.z+.46*(1.-jet));
+ vec3 flame=mix(vec3(1.,.16,.025),vec3(1.,.85,.46),jet*jet);
+ float intensity=nose*(.09+rim*1.8)*(.31+1.14*jet)*heat;
+ gl_FragColor=vec4(flame,intensity);
 }`
 export const atmosphere=header+`
 void main(){

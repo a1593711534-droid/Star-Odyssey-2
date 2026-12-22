@@ -1,5 +1,6 @@
 import {authority,gravity,correct,approachProfile,G0,TRIM} from './drive.js'
 import {Quaternion,Matrix4} from 'three'
+import {landing,orbitHeight} from './landing.js'
 import {localMotion,localPlan,underShip,coordinates} from './local-route.js'
 import {V,C,up,clamp,smooth,minus,deg} from './system.js'
 import {axes,radius,fluid,sample,targetHeight,ringZone,halfDepth,ringMotion,surveyFor,surfaceNormal} from './environment.js'
@@ -82,6 +83,8 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  let fixedHeight=null,nearLook=false,holding=null,gate=false,iceDelay=0
  let site=null,route=[],legTime=0,legCount=0,settling=false,station=null
  let transit=null,mapSite=null
+ let nightVision=true,gain=1
+ let guided=null,hoverInput={},fastOrbit=false
  function observationView(v){
   if(target.parent&&target.region){
    const axis=target.parent.axis
@@ -117,6 +120,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  att.copy(observationView(minus(target.p,pos)))
  movement.applyQuaternion(att)
  function release(){
+  guided=null;hoverInput={};fastOrbit=false
   drift.set(0,0,0);emergency=false
   transit=null
   mode='manual';phase='';detour=null;overdrive=stage=0
@@ -124,15 +128,19 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   ramp=null;command=vel;align=null;coast=true;limit=authority(vel,hull<40)
  }
  function brake(){
+  if(guided?.stage==='hover'){guided.stop();event('brake');return}
+  const abort=!!guided
   if(transit&&!settling){transit.motion.stop();event('brake');return}
   if(emergency)return
   const collapse=mode==='warp'
   release();gear=command=0;coast=false;free=false;pending.length=0
   emergency=true
+  if(abort)limit=Math.max(limit,vel/.8)
   if(collapse&&vel>0)ramp={from:vel,age:0,dt:.52}
   event('brake')
  }
  function inertial(value){
+  if(guided?.stage==='orbit'&&value)release()
   if(!hull||mode!=='manual'||ramp||value===free)return
   free=value;holding=null;coast=true;pending.length=0
   drift.set(0,0,0);emergency=false
@@ -144,7 +152,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   pending.push({force:V(x,y,-z).clampLength(0,1),dt})
  }
  function set(n,input){
-  if(!hull||!Number.isFinite(n))return
+  if(!hull||guided||!Number.isFinite(n))return
   if(transit){brake();return}
   if(mode==='warp')brake()
   if(free)inertial(false)
@@ -235,6 +243,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(distance>0)advance(travel.divideScalar(distance),distance,false)
  }
  function select(b,choice='wide'){
+  if(guided)leaveGuidance()
   if(mode==='warp')brake()
   else if(mode==='auto')release()
   target=b;setting=choice;align=null;site=mapSite=null
@@ -246,6 +255,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  function start(kind){
   if(!hull)return
+  if(guided)leaveGuidance()
   if(transit){brake();return}
   if(mode===kind){
    if(kind==='auto'){release();event('manual')}
@@ -260,7 +270,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   free=false;pending.length=0;align=null;ramp=null;detour=null;lastLeg=Infinity
   command=throttle(gear);limit=authority(Math.max(vel,command),hull<40)
   nearLook=setting==='near'||(typeof setting==='number'&&setting<target.r*.2)
-  fixedHeight=targetHeight(target,setting)
+  fixedHeight=setting==='orbit'&&orbitHeight(target)?orbitHeight(target):targetHeight(target,setting)
   const incoming=arrivalSide(target,pos,setting==='wide'&&target!==ref)
   site=surveyFor(target,setting)
   goal=site?surfaceNormal(site).applyQuaternion(target.rotation):incoming
@@ -477,6 +487,11 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
    station=site?surfaceNormal(site):null
    impact.set(0,0,0);carry.set(0,0,0)
   }
+  if(setting==='orbit'&&orbitHeight(target)){
+   release();gear=command=0
+   enterOrbit()
+   return
+  }
   if(!target.region||target.parent){
    phase='觀測姿態校準'
    const pose=observationView(minus(target.p,pos))
@@ -496,6 +511,58 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   }
   return null
  }
+ function enterOrbit(){
+  const b=localBody()
+  if(!orbitHeight(b)||vel||ramp||command||free||impact.lengthSq()>1e-10)return false
+  target=ref=b;setting='orbit';mode='landing';phase='入軌調高'
+  site=mapSite=holding=station=align=null
+  pending.length=0;gear=0;emergency=false
+  drift.set(0,0,0);impact.set(0,0,0);carry.set(0,0,0)
+  guided=landing(b,pos)
+  event('capture',b)
+  return true
+ }
+ function leaveGuidance(){
+  if(!guided)return
+  if(guided.stage!=='hover'||vel>.00001){
+   if(guided.stage==='hover')release()
+   brake();return
+  }
+  station=underShip(ref,pos)
+  holding=pos.distanceTo(ref.p)-radius(ref,guided.normal)
+  release();gear=command=vel=0;setting='near'
+  event('parked',ref)
+ }
+ function land(){
+  if(!guided)return enterOrbit()
+  if(!guided.action())return false
+  fastOrbit=false;hoverInput={}
+  event(guided.stage,ref)
+  return true
+ }
+ function guidedFrame(frame,rate){
+  const dt=frame*rate,previous=guided.stage,oldSpeed=vel
+  const inverse=ref.rotation.clone().invert()
+  time+=dt*1000;sys.update(time)
+  // Angular velocity of the ephemeris frame, including retrograde rotation.
+  const q=ref.rotation.clone().multiply(inverse)
+  const spin=V(q.x,q.y,q.z).multiplyScalar((q.w<0?-2:2)/dt)
+  guided.step(dt,spin,hoverInput)
+  const {stage,normal,forward,radial,tangent,air}=guided
+  pos.copy(ref.p).addScaledVector(normal,guided.radius)
+  movement.copy(forward).multiplyScalar(tangent).addScaledVector(normal,radial)
+  vel=movement.length()
+  if(vel>0)movement.divideScalar(vel)
+  else movement.copy(forward)
+  att.rotateTowards(look(forward,normal),frame*1.05)
+  accel=(vel-oldSpeed)/dt
+  gravityLevel=ref.gm/guided.radius**2
+  shock*=Math.exp(-frame*3.8);shield*=Math.exp(-frame);bank=0
+  effort.set(0,stage==='orbit'||stage==='coast'?0:clamp(gravityLevel/G0),clamp(-accel/G0,-1,1))
+  phase=({capture:'入軌調高',burn:'切向加速',orbit:'圓軌道',coast:'離軌滑行',entry:air?'大氣再入':'動力減速',final:'垂直下降',hover:'地表懸浮'})[stage]
+  surroundings()
+  if(previous!==stage)event(stage,ref)
+ }
  function localPose(inward){
   const sky=transit.sky.clone().applyQuaternion(target.rotation)
   return look(inward,sky).multiply(new Quaternion().setFromAxisAngle(right,.15))
@@ -505,6 +572,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   if(!b||vel||ramp||!Number.isFinite(point?.lat)||!Number.isFinite(point.lon)||Math.abs(point.lat)>90)return false
   const plan=localPlan(b,pos,point,level,drive,hull<40)
   if(!plan)return false
+  if(typeof point.light==='boolean')nightVision=point.light
   const north=up.clone().applyQuaternion(att).applyQuaternion(b.rotation.clone().invert())
   const motion=localMotion(plan,north)
   transit={plan,motion,sky:motion.sky}
@@ -568,6 +636,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   local=close?sample(close,pos,movement.clone().multiplyScalar(vel),time/1000):null
  }
  function step(dt,rate){
+  if(guided)return
   shock*=Math.exp(-dt*3.8);cooldown-=dt;iceDelay-=dt;bank*=Math.exp(-dt*3)
   turn*=Math.exp(-dt*2);shield*=Math.exp(-dt*.7)
   if(!hull)return
@@ -651,9 +720,17 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   advance(dir,Math.min(leg,ds),true)
  }
  function tick(dt){
+  gain+=(Number(nightVision)-gain)*(1-Math.exp(-dt*3.5))
   // Only the optional time-lapse advances the ephemerides faster. Sample
   // at least once per simulated minute and stop scaling at leg boundaries.
   while(dt>1e-8){
+   if(guided){
+    const rate=fastOrbit&&guided.stage==='orbit'?60:guided.scale
+    const frame=Math.min(dt,60/rate,guided.remaining/rate)
+    guidedFrame(frame,rate)
+    dt-=frame
+    continue
+   }
    const motion=transit&&!settling?transit.motion:null
    const scale=motion?.scale||1
    const frame=Math.min(dt,60/scale)
@@ -711,15 +788,20 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
  }
  function aim(){
   if(!hull)return
+  if(guided)return
   if(mode!=='manual')brake()
   if(pos.distanceTo(target.p)>.0001){align=look(minus(target.p,pos));coast=false}
  }
  return {pos,att,tick,hazard,select,start,set,setCap,lever,brake,rotate,drag,repair,aim,inertial,push,relocate,
+  land,leaveGuidance,get landing(){return guided},
+  hover(input){hoverInput=input},
+  orbitRate(){if(guided?.stage==='orbit')fastOrbit=!fastOrbit},
+  get nightVision(){return nightVision},set nightVision(value){nightVision=!!value},get gain(){return gain},
   get capGear(){return capGear},get cap(){return throttle(capGear)},
   get emergency(){return emergency},
   get residual(){return mode!=='manual'||holding!==null||emergency?0:free?gravityLevel:Math.max(0,gravityLevel-TRIM)},
   get localBody(){return localBody()},get transfer(){return transit?.plan},
-  get timeScale(){return transit&&!settling?transit.motion.scale:1},
+  get timeScale(){return guided?fastOrbit?60:guided.scale:transit&&!settling?transit.motion.scale:1},
   get mapSite(){return transit||holding!==null?mapSite:null},
   get free(){return free},get direction(){return movement},get effort(){return effort},
   get gravity(){return gravityLevel},get field(){return !free&&limit>G0},
@@ -733,7 +815,7 @@ export function flight(sys,event=()=>{},epoch=Date.now()){
   get holding(){return holding!==null},get command(){return mode==='auto'?throttle(gear):command},
   get speed(){return vel},get gear(){return gear},get ref(){return ref},get time(){return time},get stage(){return stage},
   get environment(){return local},get ring(){return ring},get damage(){return part},get thrust(){return accel},
-  get shield(){return Math.max(shield,local?.load||0)},get observation(){return setting},
+  get shield(){return Math.max(shield,guided?.heat??local?.load??0)},get observation(){return setting},
   get remaining(){return pos.distanceTo(endpoint())},get eta(){
    if(settling)return att.angleTo(observationView(minus(target.p,pos)))/1.05
    if(transit)return transit.motion.wait

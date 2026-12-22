@@ -147,7 +147,10 @@ export function soundtrack(createContext=()=>new AudioContext()){
    for(let i=0;i<3;i++)tone(198,t+.2+i*.22,.14,.12,.02,'triangle')
   }else if(name=='brake'){
    tone(260,t,.41,.07,.034,'triangle',52);wash(1700,.83,.44,.18,350)
-  }else if(name=='arrive'||name=='repair'){
+  }else if(name==='coast'||name==='burn'||name==='capture'){
+   tone(47,t,2.4,.12,.35,'sine',name==='coast'?29:115)
+   wash(193,.78,1.55,.18,640)
+  }else if(name=='arrive'||name=='repair'||name==='orbit'||name==='hover'){
    ;[220,329.63,493.88,659.26].forEach((n,i)=>tone(n,t+i*.16,2.6,.085,.11,'sine',n,.28*i-.42))
    wash(180,.5,2.6,.21,630)
   }else if(name=='engine'||name=='auto'){
@@ -206,7 +209,7 @@ export function soundtrack(createContext=()=>new AudioContext()){
    tone(78,t+.18,2.7,.12,.09,'sine',29)
   }
   wind.frequency.setTargetAtTime(240+windLevel*1600,t,.24)
-  stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield,t,.18)
+  stress.gain.setTargetAtTime(.42*windLevel+.11*f.shield+.22*(f.landing?.heat||0),t,.18)
   let strain=f.mode==='manual'?clamp(f.effort.length()):clamp(Math.log10(1+Math.abs(f.thrust))/5)
   const load=f.free?0:clamp(f.residual/G0)
   trim.vol.gain.setTargetAtTime(load*.077,t,.18)

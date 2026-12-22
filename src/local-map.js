@@ -122,12 +122,13 @@ export function localMap(f,fly,notify){
   canvas.width=plate.width=1
  }
  function launch(point,alt=level){
-  if(fly({...point,light:$('mapLight').checked},alt,drive()))close()
+  if(fly(point,alt,drive()))close()
   else notify('目前無法繞行，請先在星環外停穩')
  }
  function open(){
   body=f.localBody
   if(!body)return
+  $('mapLight').checked=f.nightVision
   const ticket=++revision
   current=coordinates(underShip(body,f.pos))
   cursor=place(current.lat>80?'south':'north');selection=level
@@ -189,6 +190,7 @@ export function localMap(f,fly,notify){
   preview(cursor)
  }
  $('localDrive').onchange=()=>{preview(cursor,selection);canvas.focus({preventScroll:true})}
+ $('mapLight').onchange=()=>{f.nightVision=$('mapLight').checked}
  addEventListener('resize',draw)
  function shortcut(code){
   const key=shortcuts[code]

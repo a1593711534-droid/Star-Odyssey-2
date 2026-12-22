@@ -1,4 +1,5 @@
 import {gears,throttle} from './flight.js'
+import {orbitHeight} from './landing.js'
 import {targetHeight,altitude,fluid,surveys} from './environment.js'
 import {speed} from './system.js'
 import {AU,C,LY,V,fmt,range,duration,ecl,kepler,groups,deg,clamp} from './system.js'
@@ -51,12 +52,13 @@ export function atlas(sys,f,visits,fly,notify){
   const h=height()
   $('fixed').hidden=sel.region||typeof h!=='number'
   $('observation').hidden=sel.region
-  $('approach').textContent=sel.region?'區域航點':(sel.id==='Sun'?'光球上方 ':fluid(sel)?'雲頂上方 ':'高度 ')+range(targetHeight(sel,h))
+  $('approach').textContent=sel.region?'區域航點':h==='orbit'?'圓軌道 · '+range(orbitHeight(sel)):(sel.id==='Sun'?'光球上方 ':fluid(sel)?'雲頂上方 ':'高度 ')+range(targetHeight(sel,h))
  }
  $('height').onchange=plan;$('alt').oninput=plan
  function positions(choice){
   const menu=$('height')
   while(menu.options.length>3)menu.remove(3)
+  if(orbitHeight(sel))menu.add(new Option('入軌 · 可降落','orbit'))
   if(sel.id!=='Mars'||sel.dem){
    for(const [key,site] of Object.entries(surveys[sel.id]||{}))menu.add(new Option(site.name,key))
   }

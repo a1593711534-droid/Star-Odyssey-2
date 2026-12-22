@@ -23,7 +23,7 @@ export function terrainSurface(b,body,mobile){
    if(!b.dem||h>650){body.geometry=globe;return}
    body.geometry=g
    n.copy(rel).negate().normalize().applyQuaternion(b.rotation.clone().invert())
-   if(last.distanceTo(n)*b.r<1.3&&Math.abs(previous-h)<Math.max(1,h*.06))return
+   if(last.distanceTo(n)*b.r<(h<32?.28:1.3)&&Math.abs(previous-h)<Math.max(1,h*.06))return
    previous=h;last.copy(n)
    axis.crossVectors(Math.abs(n.y)<.99?up:V(1,0,0),n).normalize()
    side.crossVectors(n,axis)
@@ -32,7 +32,7 @@ export function terrainSurface(b,body,mobile){
     let a=j*2*Math.PI/slices
     const radial=axis.clone().multiplyScalar(Math.cos(a)).addScaledVector(side,Math.sin(a))
     for(let r=0;r<=rings;r++){
-     let k=r*slices+j,t=r/rings,d=extent*(.15*t+.85*t*t)
+     let k=r*slices+j,t=r/rings,d=extent*(h<32?.007*t+.993*t*t*t:.15*t+.85*t*t)
      p.copy(n).multiplyScalar(Math.cos(d)).addScaledVector(radial,Math.sin(d))
      uv.setXY(k,.5-Math.atan2(p.z,p.x)/(2*Math.PI),Math.acos(clamp(p.y,-1,1))/Math.PI)
      p.multiplyScalar(1+terrainHeight(b.dem,p)/b.r)

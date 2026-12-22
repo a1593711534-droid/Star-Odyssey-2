@@ -2,13 +2,13 @@ import * as T from 'three'
 import {displays} from './bridge.js'
 import {terrainSurface} from './terrain.js'
 import {plumeCloud} from './plumes.js'
-import {altitude,axes,halfDepth,surveyFor,vortexCenter,vortexEast,vortexNorth,vortexRadii} from './environment.js'
+import {altitude,axes,halfDepth,surveyFor,nightGain,vortexCenter,vortexEast,vortexNorth,vortexRadii} from './environment.js'
 import {gridWidth,loadPolar} from './polar.js'
 import {methaneRain,windscreen} from './rain.js'
 import {instruments,surfaceFinish} from './instruments.js'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {V,up,minus,deg,C,AU,clamp} from './system.js'
-import {surfaceV,surface,atmosphere,skydome,quadV,ringV,ringF} from './shaders.js'
+import {surfaceV,surface,atmosphere,skydome,quadV,ringV,ringF,shockLayer} from './shaders.js'
 const uniforms=obj=>Object.fromEntries(Object.entries(obj).map(([k,v])=>[k,{value:v}]))
 function rng(seed=384){
  return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -139,6 +139,12 @@ export async function createView(canvas,sys,f){
  bay.add(hull,interior,keyLight,fill,rim,new T.HemisphereLight(0xc5d8f5,0x49546b,1.06))
  let lightCraft=surfaceFinish(renderer,bay,hull,interior),scanner=instruments(world,sys)
  hull.scale.setScalar(.001);interior.scale.setScalar(.001)
+ const plasma=uniforms({tm:0,heat:0})
+ const shock=new T.Mesh(geom.Globe,new T.ShaderMaterial({
+  vertexShader:surfaceV,fragmentShader:shockLayer,uniforms:plasma,
+  transparent:true,depthWrite:false,blending:T.AdditiveBlending
+ }))
+ shock.scale.set(.103,.078,.239);world.add(shock)
  let lcd=displays(interior),glass=windscreen(interior)
  const chart=new T.Group()
  chart.position.set(0,-.64,5);interior.add(chart)
@@ -186,6 +192,7 @@ export async function createView(canvas,sys,f){
   let kind=b.id=='Sun'?1:b.id=='Earth'?2:b.id=='Saturn'?5:b.id=='Jupiter'?6:b.id==='Titan'?7:b.id==='Neptune'?8:!b.map?3:(strength<.3?4:0)
   let u=uniforms({near:0,moon:b.id==='Moon'?1:0,terrain:b.dem?1:0,tm:0,sun:V(),pole:b.axis,kind:b.map?3:kind,air:strength,tint:vec(tint),day:earth,cloud,night,ring,detail:b.id=='Sun'?1.24:1.06,shade:1})
   u.survey={value:0};u.topography={value:earth};u.tile={value:V()}
+  u.radiusKm={value:b.r};u.bow={value:V()}
   u.vent={value:b.id==='Io'?1:b.id==='Enceladus'?2:0}
   for(const name of ['zenith','heightKm','airLevel','cloudBase','cloudDepth','cloudCover','storm','lightning','iceJet','methane','enhance'])u[name]=sU[name]
   Object.assign(u,uniforms({radarBlend:0,figure:axes(b),stormCenter:vortexCenter,stormEast:vortexEast,stormNorth:vortexNorth,
@@ -226,8 +233,8 @@ export async function createView(canvas,sys,f){
    this.seen=tm
    g.position.copy(rel);g.scale.setScalar(b.r)
    u.tm.value=tm;u.near.value=f.environment?.b===b?clamp((1.16-rel.length()/b.r)/.13):0
-   const site=b===f.target&&surveyFor(b,f.observation)
-   u.survey.value=b===f.target&&f.mapSite?.light?.68:site?clamp(2-altitude(b,f.pos)/site.h):0
+   u.survey.value=nightGain(b,rel.length(),f.gain)
+   if(b.dem)u.bow.value.set(0,0,-1).applyQuaternion(f.att)
    if(b.id==='Titan'&&rel.length()<b.r*6){
     if(!b.radar&&!b.loadingRadar&&tm>=(this.retryAt||0)){
      this.retryAt=tm+60
@@ -290,7 +297,8 @@ export async function createView(canvas,sys,f){
   camQ.copy(f.att).multiply(free)
   const focus=f.holding&&(f.mapSite?.focus||surveyFor(f.target,f.observation)?.focus)
   surveyTilt+=((focus ? .115-focus.pitch : 0)-surveyTilt)*(1-Math.exp(-dt*4))
-  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler((-.235+surveyTilt+.095*clamp((300-(f.environment?.h??300))/200))/zoom,.30/zoom,0,'YXZ')))
+  const groundLook=f.landing?clamp((8-(f.environment?.h??8))/7):0
+  if(!cab)camQ.multiply(new T.Quaternion().setFromEuler(new T.Euler((-.235+surveyTilt+.095*clamp((300-(f.environment?.h??300))/200)-.14*groundLook)/zoom,.30/zoom,0,'YXZ')))
   if(cab)camQ.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-.035/zoom))
   camera.quaternion.copy(camQ)
   const chaseKm=distance*(camera.aspect<1?.74:camera.aspect<1.4?.56:.49)
@@ -310,8 +318,7 @@ export async function createView(canvas,sys,f){
   sU.airLevel.value=0
   sU.methane.value=env?.b.id==='Titan'?clamp((42-env.h)/23):0
   sU.iceJet.value=env?.jet||0
-  const survey=env?.b===f.target&&surveyFor(f.target,f.observation)
-  sU.enhance.value=env?.b!==f.target?0:f.mapSite?.light?.68:survey?clamp(2-env.h/survey.h):0
+  sU.enhance.value=env?nightGain(env.b,env.b.p.distanceTo(f.pos),f.gain):0
   if(env&&(env.rho||env.solar)){
    const b=env.b,h=env.h
    sU.zenith.value.copy(f.pos).sub(b.p).normalize()
@@ -324,7 +331,7 @@ export async function createView(canvas,sys,f){
   }
   sU.tm.value=tm;sU.aspect.value=camera.aspect
   sU.effect.value=f.mode=='warp'?w:Math.max(k,w);sU.warp.value=w
-  pinpoints.material.opacity=(1-sU.effect.value)*(1-Math.max(sU.methane.value,sU.iceJet.value))
+  pinpoints.material.opacity=(1-sU.effect.value)*(1-Math.max(sU.methane.value,sU.iceJet.value,clamp(sU.airLevel.value*3)))
   let inside=null
   if(frame%120==0){
    // Keep shared meshes and the launch textures. Release maps for previous flybys.
@@ -369,6 +376,13 @@ export async function createView(canvas,sys,f){
   glass(dt,env)
   scanner.draw(f,tm)
   interior.visible=cab;hull.visible=!cab
+  plasma.tm.value=tm
+  plasma.heat.value=clamp((f.landing?.heat||0)*2.2)
+  shock.visible=!cab&&plasma.heat.value>.02
+  if(shock.visible){
+   shock.quaternion.copy(f.att)
+   shock.position.set(0,0,.062).applyQuaternion(f.att)
+  }
   interior.position.set(0,.030,-.059).applyQuaternion(f.att)
   interior.quaternion.copy(f.att);hull.quaternion.copy(f.att)
   chart.rotation.y=tm*.12

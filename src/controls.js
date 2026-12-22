@@ -48,6 +48,12 @@ export function keyboard(f,view,clock=()=>performance.now()){
  function tick(){
   const now=clock(),dt=clamp((now-last)/1000,0,.5)
   last=now
+  if(f.landing?.stage==='hover'){
+   const scale=fine()?.2:1
+   f.hover({thrust:scale*direction(),lift:scale*(pressing('KeyI','ArrowUp')-pressing('KeyK','ArrowDown')),
+    yaw:scale*(pressing('KeyD','ArrowRight')-pressing('KeyA','ArrowLeft'))})
+   return
+  }
   if(f.free){
    const scale=fine()?.1:1
    f.push((pressing('KeyX')-pressing('KeyZ'))*scale,(pressing('KeyI')-pressing('KeyK'))*scale,direction()*scale,dt)
@@ -87,6 +93,7 @@ export function keyboard(f,view,clock=()=>performance.now()){
   }
  }
  function clear(){
+  if(f.landing)f.hover({})
   keys.clear();held=yaw=pitch=roll=0;next=.32;last=clock()
  }
  return {change,tick,clear,pressed:code=>keys.has(code)}

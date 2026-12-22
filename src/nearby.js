@@ -149,7 +149,7 @@ export function nearby(sys,f,view,lock,notify){
    if(!root.hidden)update(now)
   }
   const blocked=obstacles.slice(),p=bearing(view.project(f.target),w,h)
-  pin.hidden=f.warp>.14||!f.hull||f.pos.distanceTo(f.target.p)<.001
+  pin.hidden=!!f.landing||f.warp>.14||!f.hull||f.pos.distanceTo(f.target.p)<.001
   if(!pin.hidden)position(pin,p,place(p,w,h,52,blocked,true))
   const forward=bearing(view.project(),w,h)
   aim.hidden=forward.away||f.mode!=='manual'||!f.hull||(!p.away&&Math.hypot(p.x-forward.x,p.y-forward.y)<21)

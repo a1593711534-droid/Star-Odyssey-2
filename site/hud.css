@@ -358,3 +358,27 @@ select,#alt,#value{border:1px solid #91b8d745;background:#0d1c2e;color:#eaf4ff;b
  .mapModes,.mapLabel,#mapEstimate{font-size:11px;padding:0}.mapLabel:not(:first-child){margin-top:0}
  #mapEstimate{min-height:38px;line-height:1.5}.plotFoot,.plotHeading{font-size:11px;margin:7px 0}
 }
+#orbit{height:41px;padding:0 14px;gap:9px;margin-top:9px;color:#acf6e0;border-color:#a0edd660;font-size:14px}
+#orbit svg{width:19px}
+#reentry{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 45%,#fa712828 71%,#ff6426 103%);opacity:0;mix-blend-mode:screen}
+#route.flight{width:max-content;letter-spacing:.07em;pointer-events:none}
+#route.flight~#message{top:calc(16% + 77px);max-width:46vw;font-size:13px}
+#route.flight span{line-height:1.45;color:#e0f8ff}
+#route.flight b{background:#82f2d8;transition:width .12s linear}
+#route.hot b{background:#ffb04e}
+#route.hot span{color:#ffcf91}
+#thrustPad button.engaged{background:#85ffce;color:#111}
+#thrustPad button.engaged small{color:inherit}
+#exitFlight{font-size:14px}
+@media(max-width:900px),(max-height:570px){
+ #orbit{height:36px;font-size:13px;padding:0 9px;gap:6px;margin-top:7px}
+ #actions #exitFlight{font-size:12px;padding:0 7px}
+ #route.flight{font-size:12px;max-width:54vw}
+ #route.flight strong{font-size:15px}
+ #route.flight span{font-size:12px}
+}
+@media(max-width:720px),(max-aspect-ratio:4/5){
+ #route.flight{top:32%;max-width:85vw}
+ #route.flight~#message{top:59%;max-width:90vw}
+ #actions #exitFlight{padding:0 4px}
+}

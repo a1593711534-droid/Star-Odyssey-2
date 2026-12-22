@@ -8,12 +8,13 @@
 <link rel="icon" href="mark.svg">
 <link rel="preload" crossorigin href="assets/earth-sm.webp" as="image">
 <link rel="preload" crossorigin href="assets/earth_clouds-sm.webp" as="image">
-<link rel="stylesheet" href="hud.css?v=20261222">
+<link rel="stylesheet" href="hud.css?v=20261222-flight">
 </head>
 <body>
 <canvas id="space" aria-label="太陽系飛行視野"></canvas>
 <div class="vignette"></div>
 <div id="impact"></div>
+<div id="reentry"></div>
 <div id="hud">
  <header>
   <div class="brand"><img src="mark.svg" alt=""><span>STAR ODYSSEY</span><b>II</b></div>
@@ -35,6 +36,7 @@
    <button id="openMap" class="glass"><i data-icon="map"></i>星圖<kbd>M</kbd></button>
    <button id="openLocal" class="glass" hidden><i data-icon="globe"></i><span>天體地圖</span><kbd>G</kbd></button>
   </div>
+  <button id="orbit" class="glass" hidden><i data-icon="orbit"></i><span>進入軌道</span><kbd>L</kbd></button>
  </section>
  <div id="contacts" role="group" aria-label="附近天體"></div>
  <button id="pin" aria-label="對準目標" title="對準目標  T"><svg viewBox="0 0 48 48"><path d="M6 18V9h9M33 9h9v9M42 30v9h-9m-18 0H6v-9"/><path class="diamond" d="M24 17l7 7-7 7-7-7Z"/></svg></button>
@@ -79,6 +81,9 @@
    <button id="brake" class="glass" aria-label="緊急煞車" title="緊急煞車  空白鍵" data-icon="brake"></button>
    <button id="pilot" class="glass"><i data-icon="pilot"></i><span>自動駕駛</span><kbd>P</kbd></button>
    <button id="warp" class="gold"><i data-icon="warp"></i><span>星際穿梭</span><kbd>J</kbd></button>
+   <button id="orbitRate" class="glass" hidden><span>縮時 ×60</span><kbd>O</kbd></button>
+   <button id="land" class="gold" hidden><i data-icon="land"></i><span>降落</span><kbd>L</kbd></button>
+   <button id="exitFlight" class="glass" hidden><span>中止引導</span></button>
   </div>
   <div id="status">
    <div id="drift" hidden></div>
@@ -164,6 +169,11 @@
    <p>在星圖選火星、木星或土星後，打開「觀測位置」可直達奧林帕斯山、水手號峽谷、木星北極氣旋群或土星北極六角風暴。指定地點在背面時，導航會繞行。風暴為觀測重建，流動與閃電為模擬。</p>
    <p>搜尋「甲烷雨」「克拉肯海」或「大黑斑」，點選天體後就會選好觀測位置。土衛六用卡西尼雷達資料顯示北極湖海，局部降雨為模擬。海王星重建 1989 年的風暴。按 G 可在同一天體切換觀測點。</p>
    <p>搜尋「佩雷」或「冰泉」，選取衛星，艦艇會在抵達時從側上方觀察噴流。按 G 查看噴發區與側觀點，按 R 查看距離。噴流位置、亮度與動畫為觀測資料輔助的模擬。</p>
+   <h3>入軌、降落與地表飛行</h3>
+   <p>在地球起點按 L，或從星圖選地球、月球、火星的「入軌 · 可降落」再出發。導航會調整高度並加速至圓軌道。未載入測高時不提供降落。近飛及指定觀測點仍會定點停留。</p>
+   <p>在圓軌道上按 O 切換實時與 60 倍縮時。按 L 將降低近心點，沿橢圓軌道滑行，再減速下降。降落點會在前方，並非此刻正下方。地球及火星會顯示再入熱負載，按 R 查看動壓。引導期間會連同天體運動一起縮時。空白鍵可中止並煞車，圓軌道上按 B 可保留軌道速度切換至慣性飛行。</p>
+   <p>抵達地表上方約 250 公尺後，按住 W／S 前後飛行、A／D 轉向、I／K 升降。放開會減速懸停，按住 Shift 可細調。低空巡航限速 140 m/s，地形跟隨只依測高網格估算。停穩後按 L 升回軌道，或點「退出懸浮」回到原本的手動飛行。</p>
+   <p>按 Y 或在天體地圖勾選「暗面增亮」，切換全艦低光影像。設定同時套用在艦橋及第三人稱，切換駕駛模式仍會保留。</p>
    <h3>繞到另一面</h3>
    <p>抵達後按 G 打開天體地圖，點任意經緯度、北極、南極或背面就會起航。也可以用方向鍵移動游標，按 Enter 出發。P 或空白鍵沿途煞停。</p>
    <p>預設使用科幻場推進。選 1 g 時，輔助系統配平重力和自轉，相對地表的繞行加速度限制為 1 g，速度上限 1 km/s。「縮時」會連同遊戲時鐘與天體運動一起快轉，抵達或煞停後恢復原速。</p>
@@ -197,5 +207,5 @@
 </div>
 <div id="wreck" class="overlay" hidden><div><h2>船體失效</h2><p>推進系統已離線</p><button id="repair" class="gold">修復並回到安全距離</button></div></div>
 <div id="loading"><img src="mark.svg" alt=""><div>STAR ODYSSEY <b>II</b></div><span>正在載入飛行系統</span></div>
-<script type="module" src="game.js?v=20261222"></script>
+<script type="module" src="game.js?v=20261222-flight"></script>
 </body></html>

@@ -91,6 +91,12 @@ export function altitude(b,pos){
  const v=minus(pos,b.p),d=v.length()
  return d-radius(b,v.normalize())
 }
+// The optics follow apparent size, independently for each visible body.
+// No navigation state, point of interest or trim mode can change exposure.
+export function nightGain(b,distance,gain){
+ if(!b.r||b.id==='Sun')return 0
+ return .72*gain*smooth((3.75-distance/b.r)/1.95)
+}
 export function targetHeight(b,setting){
  if(b.region)return 0
  const site=surveyFor(b,setting)
@@ -108,6 +114,12 @@ export function targetHeight(b,setting){
 const profiles={
  Earth:[101.325,1.225,8.5,24],Mars:[.61,.02,11,28],Venus:[9200,65,15.9,94],Titan:[147,5.3,21,32],
  Jupiter:[100,.16,27,135],Saturn:[100,.19,59,340],Uranus:[100,.42,28,190],Neptune:[100,.45,20,420]
+}
+export function atmosphereAt(b,height){
+ const profile=profiles[b.id]
+ if(!profile)return {pressure:0,rho:0}
+ const [p0,rho0,H]=profile,ratio=Math.exp(clamp(-height/H,-35,5))
+ return {pressure:p0*ratio,rho:rho0*ratio}
 }
 // Nominal full thickness of Saturn's main rings is 10 m. Other bands
 // retain the generic 24 m layer until their vertical structure is modelled.
@@ -140,8 +152,9 @@ export function sample(b,p,velocity,seconds){
  const flow=V().crossVectors(b.axis,n)
  const lat=b.axis.dot(n),cell=.5+.5*Math.sin(lat*76+seconds*.19+5*n.x)*Math.cos(n.z*97-seconds*.1)
  if(profile){
-  const [p0,rho0,H,w]=profile,reference=b.dem?p.distanceTo(b.p)-b.r:h,ratio=Math.exp(clamp(-reference/H,-35,5))
-  pressure=p0*ratio;rho=rho0*ratio
+  const [p0,,,w]=profile,reference=b.dem?p.distanceTo(b.p)-b.r:h
+  const air=atmosphereAt(b,reference),ratio=air.pressure/p0
+  pressure=air.pressure;rho=air.rho
   wind=w*(.45+cell)*Math.min(1,ratio*12)
   if(b.id==='Jupiter'){
    // A local storm cell and intermittent intracloud illumination. The

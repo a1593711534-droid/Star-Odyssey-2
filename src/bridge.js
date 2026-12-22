@@ -53,7 +53,7 @@ export function displays(deck){
   text(speed(f.speed),32,149,82,white,408)
   for(let i=0;i<32;i++)rect(33+i*12,187,8,21,i<Math.max(1,Math.log10(f.speed+1)*5)?gold:dim)
   rect(460,22,2,206,dim)
-  text(f.free?'INERTIAL   /   NAV':f.mode==='manual'?'LIMIT   '+speed(f.cap):f.mode.toUpperCase()+'   /   NAV',498,50,32,gold,382)
+  text(f.landing?f.landing.stage.toUpperCase()+'   /   NAV':f.free?'INERTIAL   /   NAV':f.mode==='manual'?'LIMIT   '+speed(f.cap):f.mode.toUpperCase()+'   /   NAV',498,50,32,gold,382)
   text(target,498,135,62,white,370)
   text(range(Math.max(0,altitude(f.target,f.pos))),498,205,43,blue,386)
   for(const r of [55,88])arc(1020,126,r,dim)
