@@ -8,7 +8,7 @@
 <link rel="icon" href="mark.svg">
 <link rel="preload" crossorigin href="assets/earth-sm.webp" as="image">
 <link rel="preload" crossorigin href="assets/earth_clouds-sm.webp" as="image">
-<link rel="stylesheet" href="hud.css?v=20261222-flight">
+<link rel="stylesheet" href="hud.css?v=20261222-map">
 </head>
 <body>
 <canvas id="space" aria-label="太陽系飛行視野"></canvas>
@@ -36,8 +36,13 @@
    <button id="openMap" class="glass"><i data-icon="map"></i>星圖<kbd>M</kbd></button>
    <button id="openLocal" class="glass" hidden><i data-icon="globe"></i><span>天體地圖</span><kbd>G</kbd></button>
   </div>
-  <button id="orbit" class="glass" hidden><i data-icon="orbit"></i><span>進入軌道</span><kbd>L</kbd></button>
+  <div class="mapTools">
+   <button id="orbit" class="glass" hidden><i data-icon="orbit"></i><span>進入軌道</span><kbd>L</kbd></button>
+   <button id="ground" class="glass" hidden><i data-icon="camera"></i><span>地面環視</span><kbd>0</kbd></button>
+   <button id="nadir" class="glass" hidden><i data-icon="scan"></i><span>垂直俯視</span><kbd>U</kbd></button>
+  </div>
  </section>
+ <div id="groundSight" hidden><i></i><span></span></div>
  <div id="contacts" role="group" aria-label="附近天體"></div>
  <button id="pin" aria-label="對準目標" title="對準目標  T"><svg viewBox="0 0 48 48"><path d="M6 18V9h9M33 9h9v9M42 30v9h-9m-18 0H6v-9"/><path class="diamond" d="M24 17l7 7-7 7-7-7Z"/></svg></button>
  <div id="aim"><i></i></div>
@@ -123,7 +128,7 @@
   <div class="bar"><h2><i data-icon="globe"></i><span id="localTitle"></span><small>天體地圖</small></h2><button class="close" data-icon="close" aria-label="關閉地圖"></button></div>
   <div class="mapLayout">
    <section class="plot">
-    <div class="plotHeading"><span>點選位置，立即自動飛往上空</span><span id="cursorGeo"></span></div>
+    <div class="plotHeading"><span id="mapHint">點選地點飛往上空</span><span id="cursorGeo"></span></div>
     <div class="plotFrame">
      <canvas id="localChart" tabindex="0" aria-label="天體經緯圖，方向鍵移動游標，Enter 起航"></canvas>
      <span id="mapCross"></span>
@@ -131,21 +136,25 @@
     <div class="plotFoot"><span>目前位置　<b id="underShip"></b></span><span id="mapQuality"></span></div>
    </section>
    <aside class="flightChoices">
+    <div id="siteLevels">
+     <button data-level="overhead" aria-pressed="false">高空俯視</button>
+     <button data-level="surface" aria-pressed="false">地表懸浮</button>
+    </div>
+    <div id="localHeight">
+     <button data-level="keep" aria-pressed="true">原高度</button><button data-level="wide" aria-pressed="false">全貌</button><button data-level="near" aria-pressed="false">近飛</button>
+    </div>
     <span class="mapLabel">直接飛往</span>
     <div class="poleButtons">
      <button data-place="north"><span>↑</span>北極</button>
      <button data-place="south"><span>↓</span>南極</button>
      <button data-place="opposite"><span>◐</span>背面</button>
     </div>
+    <button id="samePoint"></button>
     <div id="mapSites"></div>
     <span class="mapLabel">繞行 30°</span>
     <div class="stepButtons">
      <button data-place="up">往北<kbd>I</kbd></button><button data-place="down">往南<kbd>K</kbd></button>
      <button data-place="west">往西<kbd>Z</kbd></button><button data-place="east">往東<kbd>X</kbd></button>
-    </div>
-    <span class="mapLabel">到達高度</span>
-    <div id="localHeight">
-     <button data-level="keep" aria-pressed="true">原高度</button><button data-level="wide" aria-pressed="false">全貌</button><button data-level="near" aria-pressed="false">近飛</button>
     </div>
     <div class="mapModes">
      <select id="localDrive" aria-label="繞行模式">
@@ -169,13 +178,15 @@
    <p>在星圖選火星、木星或土星後，打開「觀測位置」可直達奧林帕斯山、水手號峽谷、木星北極氣旋群或土星北極六角風暴。指定地點在背面時，導航會繞行。風暴為觀測重建，流動與閃電為模擬。</p>
    <p>搜尋「甲烷雨」「克拉肯海」或「大黑斑」，點選天體後就會選好觀測位置。土衛六用卡西尼雷達資料顯示北極湖海，局部降雨為模擬。海王星重建 1989 年的風暴。按 G 可在同一天體切換觀測點。</p>
    <p>搜尋「佩雷」或「冰泉」，選取衛星，艦艇會在抵達時從側上方觀察噴流。按 G 查看噴發區與側觀點，按 R 查看距離。噴流位置、亮度與動畫為觀測資料輔助的模擬。</p>
-   <h3>入軌、降落與地表飛行</h3>
-   <p>在地球起點按 L，或從星圖選地球、月球、火星的「入軌 · 可降落」再出發。導航會調整高度並加速至圓軌道。未載入測高時不提供降落。近飛及指定觀測點仍會定點停留。</p>
-   <p>在圓軌道上按 O 切換實時與 60 倍縮時。按 L 將降低近心點，沿橢圓軌道滑行，再減速下降。降落點會在前方，並非此刻正下方。地球及火星會顯示再入熱負載，按 R 查看動壓。引導期間會連同天體運動一起縮時。空白鍵可中止並煞車，圓軌道上按 B 可保留軌道速度切換至慣性飛行。</p>
-   <p>抵達地表上方約 250 公尺後，按住 W／S 前後飛行、A／D 轉向、I／K 升降。放開會減速懸停，按住 Shift 可細調。低空巡航限速 140 m/s，地形跟隨只依測高網格估算。停穩後按 L 升回軌道，或點「退出懸浮」回到原本的手動飛行。</p>
+   <h3>定點觀測與降落</h3>
+   <p>地球、月球與火星載入測高後，按 G 選「高空俯視」或「地表懸浮」，再點地圖或「北極」「南極」。艦首保持水平，按 U 切換艦底俯視與原視角。高空按 L 原地下降，懸浮時按 L 回到原選地點上空，即使曾飛離也能返回。</p>
+   <p>抵達地表上方約 250 公尺後，按數字 0 開啟「地面環視」，從正下方離地約 2 公尺處拖曳看四周。再按 0 返回飛船。按住 W／S 前後飛行、A／D 轉向、I／K 升降。放開會減速懸停，按住 Shift 可細調。低空巡航限速 140 m/s，地形跟隨依測高網格估算。點「退出懸浮」回到手動飛行。</p>
+   <h3>自由入軌與沿軌降落</h3>
+   <p>在地球起點按 L，或從星圖選「入軌 · 可降落」。圓軌道上按 O 切換實時與 60 倍縮時，按 G 可改選落點。關閉地圖會保持原航道。</p>
+   <p>圓軌道上按 L 會沿橢圓軌道滑行，在航向前方降落。地球及火星會顯示再入熱負載，按 R 查看動壓。懸浮時按 L 升回軌道。空白鍵可中止引導並煞車，圓軌道上按 B 可保留軌道速度切換至慣性飛行。</p>
    <p>按 Y 或在天體地圖勾選「暗面增亮」，切換全艦低光影像。設定同時套用在艦橋及第三人稱，切換駕駛模式仍會保留。</p>
    <h3>繞到另一面</h3>
-   <p>抵達後按 G 打開天體地圖，點任意經緯度、北極、南極或背面就會起航。也可以用方向鍵移動游標，按 Enter 出發。P 或空白鍵沿途煞停。</p>
+   <p>天體地圖也提供原高度、全貌、近飛三種高度。可用方向鍵移動游標，按 Enter 出發。P 或空白鍵可在繞行途中煞停。</p>
    <p>預設使用科幻場推進。選 1 g 時，輔助系統配平重力和自轉，相對地表的繞行加速度限制為 1 g，速度上限 1 km/s。「縮時」會連同遊戲時鐘與天體運動一起快轉，抵達或煞停後恢復原速。</p>
    <p>在天體附近以輔助駕駛停穩後，Page Up／Page Down 直達北極／南極。I、K、Z、X 分別向北、南、西、東繞 30°。慣性飛行仍使用原本的平移鍵。</p>
    <h3>輔助駕駛與慣性飛行</h3>
@@ -207,5 +218,5 @@
 </div>
 <div id="wreck" class="overlay" hidden><div><h2>船體失效</h2><p>推進系統已離線</p><button id="repair" class="gold">修復並回到安全距離</button></div></div>
 <div id="loading"><img src="mark.svg" alt=""><div>STAR ODYSSEY <b>II</b></div><span>正在載入飛行系統</span></div>
-<script type="module" src="game.js?v=20261222-flight"></script>
+<script type="module" src="game.js?v=20261222-map"></script>
 </body></html>

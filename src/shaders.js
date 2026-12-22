@@ -181,9 +181,18 @@ export const surfaceV=`
 #include <logdepthbuf_pars_vertex>
 varying vec2 tex;
 varying vec3 norm,view,pos;
+#ifdef LOCAL_TERRAIN
+uniform vec3 patchCentre,patchMetres;
+uniform float radiusKm;
+varying vec3 metres;
+#endif
 void main(){
  tex=uv;
  pos=position;
+ #ifdef LOCAL_TERRAIN
+ pos+=patchCentre;
+ metres=position*(1000.*radiusKm)+patchMetres;
+ #endif
  norm=normalize(vec3(vec4(normalMatrix*normal,0.)*viewMatrix));
  vec4 w=modelMatrix*vec4(position,1.);
  view=cameraPosition-w.xyz;
@@ -258,6 +267,75 @@ uniform vec3 tile;
 uniform float vent;
 uniform float radiusKm;
 uniform vec3 bow;
+#ifdef LOCAL_TERRAIN
+varying vec3 metres;
+// Wrapped noise keeps fine detail fixed to the surface as the local
+// mesh recentres. The lowest frequency repeats every 1024 metres.
+float grainAt(vec2 p){
+ vec2 i=mod(floor(p),256.),j=mod(i+1.,256.);
+ vec2 u=fract(p);u=u*u*(3.-2.*u);
+ return mix(mix(hash(i),hash(vec2(j.x,i.y)),u.x),mix(hash(vec2(i.x,j.y)),hash(j),u.x),u.y);
+}
+vec3 surfaceDetail(vec3 col,float sea){
+ vec3 a=abs(pos);
+ vec2 p=a.y>max(a.x,a.z)?metres.xz:a.x>a.z?metres.zy:metres.xy;
+ vec2 drift=sea*tm*vec2(.21,-.46);
+ float roll=grainAt(.25*p+drift);
+ float chop=grainAt(p*vec2(.5,2.)+2.*roll+drift);
+ float ridge=grainAt(p*vec2(2.,8.)+vec2(chop,roll)*2.+drift);
+ float grit=grainAt(p*32.+ridge);
+ float flecks=grainAt(p*64.+chop);
+ float wind=.32*roll+.41*chop+.27*ridge;
+ float crest=smoothstep(.51,.86,wind);
+ float pattern=.58+.68*wind+.24*grit+.16*(flecks-.5);
+ if(kind==2.&&a.y>.9945){
+  float crust=abs(chop-.5+.22*(grit-.5));
+  pattern+=.16*crest-.18*(1.-smoothstep(.01,.11,crust))+.13*(ridge-.5);
+ }
+ vec3 land=col*pattern;
+ vec3 water=col*(.49+.73*wind)+vec3(.68,.85,1.)*crest*(.12+.36*grit)*min(1.,length(col));
+ return mix(col,mix(land,water,sea),1.-smoothstep(.017,.09,length(view)));
+}
+#endif
+// Explicit, wrapped gradients keep mip selection local at the dateline.
+vec2 mapGradient(vec2 slope){
+ return vec2(slope.x-floor(slope.x+.5),slope.y);
+}
+// Illustrative sea-ice leads and snow ridges in polar tangent kilometres.
+// This stays anchored to the same patch at every height, including 90 N.
+float iceCrack(vec2 p){
+ vec2 cell=floor(p),local=fract(p);
+ float nearest=9.,second=9.;
+ for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+  vec2 offset=vec2(float(i),float(j));
+  vec2 id=cell+offset;
+  vec2 delta=offset+.1+.8*vec2(hash(id),hash(id+83.1))-local;
+  float d=dot(delta,delta);
+  second=min(second,max(nearest,d));nearest=min(nearest,d);
+ }
+ return sqrt(second)-sqrt(nearest);
+}
+vec3 polarSnow(vec2 km,float north){
+ vec2 p=km+vec2(7.57,13.23);
+ float drift=fb(p*vec2(.046,.13));
+ float dust=fb(p*vec2(.38,.14)+drift*2.);
+ float height=length(view);
+ vec3 snow=vec3(.83,.93,1.)*(.53+.49*drift+.31*dust);
+ if(north>0.){
+  vec2 bend=vec2(drift,dust)+.13*vec2(n2(p*.99),n2(p*.72));
+  float band=iceCrack(p/62.+.16*bend);
+  float floe=iceCrack(p/12.+.24*bend);
+  float opening=smoothstep(.34,.73,fb(.012*p+drift*.34));
+  float cracks=(1.-smoothstep(.004,.033,band))*(.18+.72*opening)+(1.-smoothstep(.005,.064,floe))*.61*opening;
+  if(height<18.){
+   float detail=iceCrack(km*6.3+fb(km*21.)*.32+vec2(1.8,3.19));
+   float edge=1.-smoothstep(.005,.048,detail);
+   cracks+=edge*(.17+.65*smoothstep(.38,.7,fb(km*2.1)))*(1.-smoothstep(1.,5.,height));
+  }
+  snow=mix(snow,vec3(.055,.22,.31),min(1.,cracks));
+ }
+ return snow;
+}
 // Body-fixed detail below the map resolution. The DEM defines the actual
 // surface. The optical texture must not feed back into radar clearance.
 vec3 lowAltitude(vec3 albedo,vec3 V,vec3 N,float sea,float nearGround){
@@ -293,13 +371,14 @@ void main(){
  float mu=clamp(dot(N,V),0.,1.),nd=dot(N,sun);
  float edge=1.-mu;
  vec2 uv=tex;
- if(terrain>.5&&near>0.)uv=vec2(.5-atan(pos.z,pos.x)*.15915494,acos(clamp(normalize(pos).y,-1.,1.))*.3183099);
+ if(terrain>.5&&near>0.)uv=vec2(.5-atan(pos.z,pos.x+1.e-12)*.15915494,atan(length(pos.xz),pos.y)*.3183099);
  if(kind==5.||kind==6.){
   float latitude=normalize(pos).y;
   float flow=sin(latitude*42.)+.3*sin(latitude*79.);
   uv.x+=flow*tm*.000002;
  }
- vec3 base=texture2D(day,uv).rgb;
+ vec2 slopeX=mapGradient(dFdx(uv)),slopeY=mapGradient(dFdy(uv));
+ vec3 base=textureGrad(day,uv,slopeX,slopeY).rgb;
  float low=terrain*(1.-smoothstep(5.,32.,length(view)));
  float sea=0.;
  if(kind==7.&&radarBlend>0.&&normalize(pos).y>.81){
@@ -329,20 +408,25 @@ void main(){
  }
  if(kind==2.){
   vec2 c=uv+vec2(mod(tm*.000003,1.),0.);
-  float cover=texture2D(cloud,c).r;
-  float shadow=texture2D(cloud,c+vec2(-.00032,.00012)).r;
+  float cover=textureGrad(cloud,c,slopeX,slopeY).r;
+  float shadow=textureGrad(cloud,c+vec2(-.00032,.00012),slopeX,slopeY).r;
   float isWater=smoothstep(.015,.084,base.b-base.r)*smoothstep(.02,.071,base.b-base.g);
   sea=isWater;
   base=mix(base*vec3(1.03,1.08,1.06),base*vec3(.42,.83,1.12)+vec3(0.,.052,.19),isWater);
   base*=1.-shadow*.56;
   cloudiness=clamp(cover*1.28,0.,1.)*smoothstep(3.,11.,heightKm+100.*(1.-near));
   base=mix(base,vec3(.96,.985,1.)*(.88+.24*(cover-shadow)),cloudiness);
-  vec3 city=texture2D(night,uv).rgb;
+  vec3 city=textureGrad(night,uv,slopeX,slopeY).rgb;
   glow=pow(city,vec3(1.32))*vec3(1.45,1.13,.76)*(1.-cloudiness*.77)*(1.-smoothstep(-.24,.075,nd));
   float swell=near*(fb(pos.xz*16200.+vec2(tm*.08,pos.y*21000.))-.5);
   base+=isWater*swell*.068;
   float spec=pow(max(0.,dot(reflect(-sun,N),V)),110.)*(1.+swell);
   base+=spec*vec3(.83,.85,.86)*isWater*(1.-cloudiness);
+  float polar=near*(1.-smoothstep(.055,.105,length(normalize(pos).xz)));
+  if(polar>0.){
+   base=mix(base,polarSnow(pos.xz*radiusKm,pos.y),polar);
+   sea*=1.-polar;glow*=1.-polar;
+  }
  }
  if(kind==3.){
   vec2 p=vec2(atan(pos.x,pos.z),asin(clamp(pos.y,-1.,1.)))*vec2(4.,6.);
@@ -446,7 +530,10 @@ void main(){
    vec3 cloudColor=mix(tint,vec3(1.),kind==2.?.78:.34);
    col=col*tau+cloudColor*energy*(.055+.93*max(.62*survey,dayAmount));
   }
-  float path=near*air*(1.-exp(-length(view)*(kind==2.?mix(.013,.065,airLevel):.004)));
+  // Count only the path through dense air, not the vacuum above it.
+  float column=length(view);
+  if(terrain>.5)column*=min(1.,(kind==2.?8.5:11.)/max(1.,heightKm));
+  float path=near*air*(1.-exp(-column*(kind==2.?mix(.013,.065,airLevel):.004)));
   col=mix(col,tint*(.08+.8*max(.55*survey,dayAmount)),path*.84);
  }
  if(kind==6.&&storm>0.)col=stormDeck(-V,col);
@@ -466,6 +553,9 @@ void main(){
   col=mix(col,rock*max(signal,.04),alpha*(.76+.24*survey));
  }
  if(low>0.){
+  #ifdef LOCAL_TERRAIN
+  if(length(view)<.09)col=surfaceDetail(col,sea);
+  #endif
   // Project a soft, ship-sized shadow only onto sunlit ground.
   vec3 ground=cameraPosition-view;
   vec3 miss=ground-sun*dot(ground,sun);

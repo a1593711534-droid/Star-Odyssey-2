@@ -61,6 +61,9 @@ window.trial=async ([body,key,access,action,light=true,cab=false])=>{
  }
  if(cab!==view.cab)view.cockpit()
  view.reset()
+ // Map flight now holds the horizon. Tilt the chase camera independently
+ // to keep the terrain in the sample even when pressing W exits the hold.
+ if(access!=='direct'&&surveys[body]?.[key]?.bearing===undefined)view.pan(0,-1.15)
  view.draw(0)
  await new Promise(r=>setTimeout(r,480))
  view.draw(0)
@@ -81,6 +84,26 @@ window.trial=async ([body,key,access,action,light=true,cab=false])=>{
  f.tick(1/60)
  const step=measure()
  return {before,after,step,distance,time,rotation}
+}
+window.checkLenses=async ([body,point])=>{
+ sys.update(epoch);f=flight(sys,undefined,epoch)
+ f.select(sys.lookup[body],'wide');f.start('warp');finish()
+ if(!f.relocate(point,'overhead'))throw Error('failed map transfer')
+ finish()
+ view.setLens('nadir');view.draw(0)
+ await new Promise(resolve=>setTimeout(resolve,600))
+ const high=measure()
+ f.land()
+ for(let i=0;i<400&&f.landing?.stage!=='hover';i++)f.tick(.12)
+ if(f.landing?.stage!=='hover')throw Error('missed hover')
+ const p=f.pos.clone(),q=f.att.clone(),t=f.time
+ const low=measure()
+ view.setLens('ground')
+ const ground=measure()
+ view.pan(.71,-.42)
+ const tilted=measure()
+ view.setLens(null)
+ return {high,low,ground,tilted,distance:p.distanceTo(f.pos),rotation:q.angleTo(f.att),time:f.time-t}
 }
 `
 
@@ -111,6 +134,7 @@ const result=await build({stdin:{contents:entry,resolveDir:process.cwd()},write:
   const data=await page.evaluate(t=>window.trial(t),test)
   const {before:a,after:b,step:c}=data
   const label=test.join('/')
+  if(test[2]==='night'||test[2]==='day')assert.ok(a.luma>25,label+' missed terrain')
   assert.equal(data.distance,0,label)
   assert.equal(data.time,0,label)
   assert.ok(data.rotation<1e-6,label)
@@ -122,6 +146,15 @@ const result=await build({stdin:{contents:entry,resolveDir:process.cwd()},write:
  }
  assert.ok(samples[0]>samples[2]+50,'night vision has no effect')
  assert.ok(samples[1]>samples[2]+50,'atlas access lost night vision')
+ for(const test of [['Earth',{lat:90,lon:0}],['Moon',{lat:45,lon:179.99}],['Mars',{lat:18.4,lon:-134}]]){
+  const {high,low,ground,tilted,distance,rotation,time}=await page.evaluate(t=>window.checkLenses(t),test)
+  assert.equal(distance,0)
+  assert.equal(time,0)
+  assert.ok(rotation<1e-6)
+  assert.ok(high.height>=99&&Math.abs(low.height-.25)<.02)
+  for(const sample of [high,low,ground,tilted])assert.ok(sample.luma>10&&sample.luma<251,test[0]+' lens '+sample.luma)
+  console.log(test[0],'overhead / hover / ground / tilted',high.luma,low.luma,ground.luma,tilted.luma)
+ }
  assert.deepEqual(errors,[])
  console.log(tests.length,'WebGL brightness comparisons OK')
  }finally{await browser.close();server.close()}

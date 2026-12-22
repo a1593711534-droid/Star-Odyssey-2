@@ -139,7 +139,7 @@ export function nearby(sys,f,view,lock,notify){
   const w=innerWidth,h=innerHeight
   if(paused&&f.mode!=='warp'){refresh=0;lastScan=null;rescan=0}
   paused=f.mode==='warp'
-  root.hidden=!enabled||paused||!f.hull
+  root.hidden=!enabled||paused||!f.hull||!!view.lens
   if(f.target!==target){
    target=f.target;refresh=0;lastScan=null
   }
@@ -149,14 +149,14 @@ export function nearby(sys,f,view,lock,notify){
    if(!root.hidden)update(now)
   }
   const blocked=obstacles.slice(),p=bearing(view.project(f.target),w,h)
-  pin.hidden=!!f.landing||f.warp>.14||!f.hull||f.pos.distanceTo(f.target.p)<.001
+  pin.hidden=!!f.landing||f.overhead||!!f.transfer||f.warp>.14||!f.hull||f.pos.distanceTo(f.target.p)<.001
   if(!pin.hidden)position(pin,p,place(p,w,h,52,blocked,true))
   const forward=bearing(view.project(),w,h)
-  aim.hidden=forward.away||f.mode!=='manual'||!f.hull||(!p.away&&Math.hypot(p.x-forward.x,p.y-forward.y)<21)
+  aim.hidden=!!view.lens||forward.away||f.mode!=='manual'||!f.hull||(!p.away&&Math.hypot(p.x-forward.x,p.y-forward.y)<21)
   if(!aim.hidden){
    aim.style.left=forward.x+'px';aim.style.top=forward.y+'px'
   }
-  path.hidden=!f.hull||f.speed<.000001||f.mode==='warp'
+  path.hidden=!!view.lens||!f.hull||f.speed<.000001||f.mode==='warp'
   if(!path.hidden){
    const pt=bearing(view.project(null,true),w,h)
    // Only shift edge arrows. The flight path vector must remain exact in view.

@@ -1,6 +1,7 @@
 import {V,up,minus,clamp,deg,C} from './system.js'
 import {axes,radius,altitude,targetHeight,surfaceNormal} from './environment.js'
 import {authority} from './drive.js'
+import {orbitHeight} from './landing.js'
 
 export const wrapLon=l=>((l+180)%360+360)%360-180
 export function coordinates(n){
@@ -8,8 +9,13 @@ export function coordinates(n){
  return {lat:Math.asin(clamp(n.y,-1,1))/deg,lon:wrapLon(Math.atan2(-n.z,n.x)/deg)}
 }
 export const underShip=(b,pos)=>minus(pos,b.p).normalize().applyQuaternion(b.rotation.clone().invert())
-export const geoLabel=({lat,lon})=>Math.abs(lat)>89.99999?(lat>0?'北極':'南極'):
- Math.abs(lat).toFixed(1)+'°'+(lat<0?'S':'N')+'  '+Math.abs(lon).toFixed(1)+'°'+(lon<0?'W':'E')
+export function geoLabel({lat,lon}){
+ if(Math.abs(lat)>89.99999)return lat>0?'北極':'南極'
+ // Survey longitudes use 0–360°. Show the same label as the rotating
+ // ground coordinates, including at the equator and the map seam.
+ const y=Math.round(lat*10)/10,x=wrapLon(Math.round(lon*10)/10)
+ return Math.abs(y).toFixed(1)+'°'+(y<0?'S':'N')+'  '+Math.abs(x).toFixed(1)+'°'+(x<0?'W':'E')
+}
 export function relativePoint(point,key){
  const {lat,lon}=point
  if(key==='north'||key==='south')return {lat:key==='north'?90:-90,lon}
@@ -37,7 +43,9 @@ export function localPlan(b,pos,point,level='keep',drive='field',damaged=false){
  const slow=drive!=='field'
  const from=underShip(b,pos),to=surfaceNormal(point)
  const start=pos.distanceTo(b.p),ground=normalHeight(b,to),safe=safeRadius(b)
- const requested=level==='wide'?Math.max(targetHeight(b,'wide'),2.25*b.r):
+ const fixed=level==='overhead'||level==='surface'
+ if(fixed&&!orbitHeight(b))return null
+ const requested=fixed?orbitHeight(b):level==='wide'?Math.max(targetHeight(b,'wide'),2.25*b.r):
   level==='near'?targetHeight(b,'near'):typeof level==='number'?level:altitude(b,pos)
  let h=targetHeight(b,requested)
  const ring=b.rings
@@ -47,6 +55,10 @@ export function localPlan(b,pos,point,level='keep',drive='field',damaged=false){
  if(belt(ground+h)&&Math.abs(to.y*(ground+h))<.35)h=ring[0]-.5-ground
  const end=ground+h
  let cruise=Math.max(safe,Math.min(start,end))
+ // Depart the atmosphere before crossing to the selected meridian.
+ // Avoid a climb to the global terrain ceiling on purely vertical legs.
+ if(fixed||orbitHeight(b)&&h>=orbitHeight(b))cruise=Math.max(cruise,end)
+ if(!ring&&from.distanceTo(to)<1e-10)cruise=start
  // Stay on the same side of an annulus where possible. If a change of
  // radius must cross it, make that radial burn well above/below the plane.
  if(belt(cruise))cruise=ring[0]-.5
@@ -101,11 +113,11 @@ export function localPlan(b,pos,point,level='keep',drive='field',damaged=false){
   peak=Math.max(peak,leg.peak)
   duration+=leg.duration
  }
- return {legs,from,to,h,point,slow,distance,duration,playback,peak,accel,adjusted:Math.abs(requested-h)>.001}
+ return {legs,from,to,h,point,drive,descend:level==='surface',slow,distance,duration,playback,peak,accel,adjusted:Math.abs(requested-h)>.001}
 }
 
-// Velocities are relative to the rotating map. Parallel transport the
-// camera up vector through either pole instead of flipping north at 90°.
+// Parallel transport the horizontal heading through the poles. There is no
+// unique "east" at 90 degrees and no need to steer the bow at the ground.
 export function localMotion(plan,initialUp){
  let index=0,t=0,elapsed=0,stopping=null
  const north=initialUp.clone().projectOnPlane(plan.from)

@@ -5,7 +5,7 @@ import {system,deg,up,V} from '../src/system.js'
 import {flight} from '../src/flight.js'
 import {G0} from '../src/drive.js'
 import {surfaceNormal,altitude,ringZone,terrainHeight} from '../src/environment.js'
-import {underShip,coordinates,mapPoint,localPlan,localMotion,relativePoint} from '../src/local-route.js'
+import {underShip,coordinates,mapPoint,localPlan,localMotion,relativePoint,geoLabel} from '../src/local-route.js'
 
 const data=name=>fs.readFileSync(new URL('../site/assets/'+name,import.meta.url))
 const sys=system(JSON.parse(data('catalog.json')),JSON.parse(data('orbits.json')),new Uint8Array(data('orbits.bin')).buffer)
@@ -17,6 +17,10 @@ const epoch=Date.UTC(2026,11,21,14,20)
 sys.update(epoch)
 
 assert.deepEqual(mapPoint(.75,.25),{lat:45,lon:90})
+for(const point of [{lat:18.4,lon:226},{lat:-13.74,lon:300.8},{lat:0,lon:180},{lat:90,lon:123}]){
+ assert.equal(geoLabel(point),geoLabel(coordinates(surfaceNormal(point))))
+}
+assert.equal(geoLabel({lat:18.4,lon:226}),'18.4°N  134.0°W')
 for(const lat of [-90,-82,0,19,90]){
  for(const lon of [-180,-120,0,110,180]){
   const n=surfaceNormal({lat,lon}),p=coordinates(n)
@@ -65,6 +69,9 @@ for(const id of ['Earth','Moon','Mars','Jupiter','Saturn','Phobos','s101955','Su
   assert.equal(f.hull,100)
   f.tick(.5)
   assert.ok(underShip(body,f.pos).angleTo(plan.to)<1e-5,id+' '+key+' coordinates')
+  const normal=f.pos.clone().sub(body.p).normalize()
+  assert.ok(Math.abs(V(0,0,-1).applyQuaternion(f.att).dot(normal))<.0007,id+' bow not level')
+  assert.ok(up.clone().applyQuaternion(f.att).dot(normal)>.999999,id+' incorrect roll')
   assert.ok(Math.abs(altitude(body,f.pos)-plan.h)<.001,id+' '+key+' altitude')
   trips++
  }

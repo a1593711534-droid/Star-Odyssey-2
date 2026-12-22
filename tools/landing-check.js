@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {gunzipSync} from 'node:zlib'
-import {system,up} from '../src/system.js'
+import {system,up,V} from '../src/system.js'
 import {flight} from '../src/flight.js'
 import {keyboard} from '../src/controls.js'
-import {altitude,nightGain} from '../src/environment.js'
+import {altitude,nightGain,surfaceNormal} from '../src/environment.js'
 import {underShip} from '../src/local-route.js'
 import {orbitHeight,transferArc,entryForces,clearance} from '../src/landing.js'
 const data=name=>fs.readFileSync(new URL('../site/assets/'+name,import.meta.url))
@@ -124,6 +124,61 @@ for(const stage of ['capture','burn','orbit','coast','entry','final','hover']){
  f.tick(3)
  assert.ok(altitude(b.Earth,f.pos)>.18)
  close(f.speed,0)
+}
+// Map and orbit are different contracts. A named point is fixed in
+// body coordinates. Test both poles and the map seam without comparing
+// longitudes at a pole, where every longitude denotes the same place.
+for(const [id,lat,lon,access] of [
+ ['Earth',90,0,'overhead'],['Earth',-90,113,'surface'],
+ ['Moon',45,179.99,'surface'],['Mars',18.4,226,'overhead'],
+ ['Earth',23.4,121.4,'orbit']
+]){
+ const craft=getFlight(),body=b[id],point={lat,lon},pin=surfaceNormal(point)
+ const above=()=>craft.overhead&&!craft.transfer
+ const hover=()=>craft.landing?.stage==='hover'
+ const checkPoint=()=>{
+  assert.ok(underShip(body,craft.pos).distanceTo(pin)*body.r<.0001,id+' missed selected point')
+  const localUp=craft.pos.clone().sub(body.p).normalize()
+  close(localUp.dot(up.clone().applyQuaternion(craft.att)),1)
+  close(localUp.dot(V(0,0,-1).applyQuaternion(craft.att)),0,.0007)
+ }
+ function reach(done){
+  for(let i=0;i<700&&!done();i++){
+   craft.tick(.2)
+   if(craft.landing?.fixed)checkPoint()
+  }
+  assert.ok(done(),id+' '+lat+' '+craft.phase)
+  assert.equal(craft.hull,100)
+ }
+ if(id!=='Earth'){
+  craft.select(body,'wide');craft.start('warp')
+  reach(()=>craft.holding&&craft.mode==='manual')
+ }
+ if(access==='orbit'){
+  assert.ok(craft.land());reach(()=>craft.landing?.stage==='orbit')
+  craft.orbitRate()
+  assert.equal(craft.mapBody,body)
+ }
+ assert.ok(craft.relocate(point,access==='overhead'?'overhead':'surface'))
+ if(access==='overhead'){
+  reach(above);checkPoint()
+  close(altitude(body,craft.pos),orbitHeight(body))
+  assert.ok(craft.land())
+ }
+ reach(hover);checkPoint()
+ close(altitude(body,craft.pos),clearance,.01)
+ craft.hover({thrust:1});craft.tick(5)
+ assert.ok(underShip(body,craft.pos).distanceTo(pin)*body.r>.1)
+ craft.hover({})
+ assert.ok(craft.land())
+ reach(above);checkPoint()
+ close(altitude(body,craft.pos),orbitHeight(body))
+ craft.tick(5);checkPoint()
+ assert.ok(craft.land());craft.tick(1);craft.brake();craft.tick(3)
+ assert.equal(craft.mode,'manual')
+ assert.equal(craft.timeScale,1)
+ assert.equal(craft.landing,null)
+ console.log(id,lat,lon,access,'horizontal flight, pinned descent and return OK')
 }
 const f=getFlight()
 f.nightVision=false;f.tick(.2)

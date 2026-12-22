@@ -40,13 +40,13 @@ export function entryForces(rho,v){
  return {pressure,drag:pressure/4500,heating:Math.sqrt(rho)*v**3/1.7}
 }
 
-export function landing(b,pos){
+export function landing(b,pos,heading=null,realtime=false){
  const {orbit,entry,gate,air}=profiles[b.id]
  const R=b.r+orbit,circular=Math.sqrt(b.gm/R),period=2*Math.PI*R/circular
  const arc=transferArc(b.gm,R,b.r,b.r+entry)
  const normal=minus(pos,b.p).normalize()
- const forward=V().crossVectors(b.axis,normal)
- if(forward.lengthSq()<1e-10)forward.crossVectors(V(1,0,0),normal)
+ const forward=heading?heading.clone().projectOnPlane(normal):V().crossVectors(b.axis,normal)
+ if(forward.lengthSq()<1e-10)forward.crossVectors(Math.abs(normal.x)<.9?V(1,0,0):V(0,1,0),normal)
  forward.normalize()
  const plane=V().crossVectors(normal,forward)
  const planetN=normal.clone(),planetF=forward.clone()
@@ -63,7 +63,14 @@ export function landing(b,pos){
   planetF.copy(forward).applyQuaternion(b.rotation.clone().invert())
   begin('capture',Math.max(20,Math.sqrt(6*Math.abs(R-r)/G0)))
  }
- capture()
+ if(heading){
+  // Map targets already move with the terrain. A ballistic retro-burn
+  // would miss them, so keep zero horizontal speed in rotating axes.
+  const inverse=b.rotation.clone().invert()
+  planetN.copy(normal).applyQuaternion(inverse)
+  planetF.copy(forward).applyQuaternion(inverse)
+  begin('vertical')
+ }else capture()
  function rotate(theta){
   normal.applyAxisAngle(plane,theta).normalize()
   forward.crossVectors(plane,normal).normalize()
@@ -111,9 +118,15 @@ export function landing(b,pos){
  function finalApproach(dt){
   // Horizontal motion has stopped. Descend vertically above the local DEM.
   const goal=ground()+clearance,d=r-goal
-  const next=toward(radial,-Math.min(.32,Math.sqrt(.023*Math.max(0,d)),.42*Math.max(0,d)+.0005),.021*dt)
+  const cap=stage==='vertical'?.32+Math.max(0,d-12)*.009:.32
+  const next=toward(radial,-Math.min(cap,Math.sqrt(.023*Math.max(0,d)),.42*Math.max(0,d)+.0005),.021*dt)
+  if(stage==='vertical'&&air){
+   const loads=entryForces(atmosphereAt(b,r-b.r).rho,Math.abs(radial))
+   pressure=loads.pressure;heating=loads.heating
+   heat+=(heating-heat)*(1-Math.exp(-dt/16))
+  }
   r=Math.max(goal,r+(radial+next)*.5*dt);radial=next
-  if(r<=goal+.000001){r=goal;radial=0;begin('hover')}
+  if(r<=goal+.000001){r=goal;radial=pressure=heating=0;begin('hover')}
  }
  function hover(dt,input){
   const {thrust=0,lift=0,yaw=0}=input
@@ -174,6 +187,7 @@ export function landing(b,pos){
    for(let left=seconds;left>1e-9;left-=.1){
     const dt=Math.min(.1,left)
     if(stage==='entry')descent(dt)
+    else if(stage==='vertical')finalApproach(dt)
     else{
      heat*=Math.exp(-dt/16);pressure=heating=0
      if(stage==='final')finalApproach(dt)
@@ -183,7 +197,7 @@ export function landing(b,pos){
    localAxes()
   }
  }
- return {normal,forward,period,circular,air,action,step,
+ return {normal,forward,period,circular,air,fixed:!!heading,action,step,
   stop(){braking=true},
   get stage(){return stage},get radius(){return r},get radial(){return radial},get tangent(){return tangent},
   get heating(){return heating},get heat(){return heat},get pressure(){return pressure},
@@ -195,12 +209,14 @@ export function landing(b,pos){
    if(stage==='orbit')return 1
    if(stage==='coast')return arc.duration/14
    if(stage==='entry')return 18
+   if(stage==='vertical')return realtime?1:clamp(Math.sqrt(Math.max(0,r-ground()))*5,1,180)
    if(stage==='final')return clamp((r-ground())*3,1,12)
    return 1
   },
   get progress(){
    if(stage==='orbit')return angle/(2*Math.PI)
    if(stage==='entry')return clamp((b.r+entry-r)/(entry-gate))
+   if(stage==='vertical')return clamp((start-r)/Math.max(.000001,start-ground()-clearance))
    if(stage==='final')return clamp((b.r+gate-r)/(b.r+gate-ground()-clearance))
    return stage==='hover'?1:clamp(age/span)
   }}

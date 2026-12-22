@@ -288,8 +288,16 @@ export async function createView(canvas,sys,f){
  resize();addEventListener('resize',resize)
  const temp=V(),camQ=new T.Quaternion(),weye=V()
  const amber=new T.Color(0xffaf68),daylight=keyLight.color.clone(),cool=fill.color.clone(),edge=rim.color.clone()
- let surveyTilt=0
+ let surveyTilt=0,lens=null,panYaw=0,panPitch=0
+ const optics=new T.Matrix4(),zero=V(),along=V()
+ function reset(){
+  free.identity();distance=zoom=1;panYaw=panPitch=0
+ }
+ function setLens(value){
+  lens=value;reset()
+ }
  function draw(dt){
+  if(lens&&f.landing?.stage!=='hover'&&!(lens==='nadir'&&f.overhead))setLens(null)
   frame++;tm+=dt
   let w=f.warp,k=clamp(f.speed/C),power=f.mode==='manual'?Math.max(0,-f.effort.z):Math.max(w,k*.9,clamp(f.thrust/1e5))
   camera.fov=(54+8*k+15*w+(camera.aspect<1?10:0))/zoom
@@ -303,7 +311,22 @@ export async function createView(canvas,sys,f){
   camera.quaternion.copy(camQ)
   const chaseKm=distance*(camera.aspect<1?.74:camera.aspect<1.4?.56:.49)
   camera.position.copy(cab?V(0,.03074,-.0569).applyQuaternion(f.att):V(.056,.152,1).multiplyScalar(chaseKm).applyQuaternion(camQ))
-  if(f.environment?.buffet)camera.rotateX(f.environment.buffet*Math.sin(tm*29)*.009)
+  if(lens==='ground'){
+   // Surface camera at the terrain under the ship. Use a local offset
+   // so the two-metre eye height survives even at interplanetary scales.
+   const down=minus(f.ref.p,f.pos).normalize()
+   camera.position.copy(down).multiplyScalar(altitude(f.ref,f.pos)-.002)
+   camera.quaternion.copy(f.att).multiply(camQ.setFromEuler(new T.Euler(panPitch-.12,panYaw,0,'YXZ')))
+  }else if(lens==='nadir'){
+   // A dedicated nadir instrument. Track the sub-spacecraft point even
+   // when the vessel is yawed, and never change its actual attitude.
+   const down=minus(f.ref.p,f.pos).normalize()
+   along.set(0,0,-1).applyQuaternion(f.att).projectOnPlane(down)
+   if(along.lengthSq()<1e-8)along.copy(up).applyQuaternion(f.att)
+   camera.quaternion.setFromRotationMatrix(optics.lookAt(zero,down,along.normalize()))
+   camera.position.set(0,0,0)
+  }
+  if(!lens&&f.environment?.buffet)camera.rotateX(f.environment.buffet*Math.sin(tm*29)*.009)
   if(f.shock>.005)camera.rotateZ(Math.sin(tm*66)*f.shock*.06)
   camera.updateMatrixWorld()
   sU.focus.value=Math.tan(camera.fov*deg*.5)
@@ -375,7 +398,7 @@ export async function createView(canvas,sys,f){
   rain(f,camera,dt)
   glass(dt,env)
   scanner.draw(f,tm)
-  interior.visible=cab;hull.visible=!cab
+  interior.visible=cab&&!lens;hull.visible=lens==='ground'||(!cab&&!lens)
   plasma.tm.value=tm
   plasma.heat.value=clamp((f.landing?.heat||0)*2.2)
   shock.visible=!cab&&plasma.heat.value>.02
@@ -401,7 +424,7 @@ export async function createView(canvas,sys,f){
    jet.position.z=z+(.5+power*4)*size
   }
   if(!cab)for(const jet of jets)jet(f.effort,tm)
-  lightCraft(cab)
+  lightCraft(cab&&!lens)
   renderer.clear()
   renderer.render(sky,camera)
   renderer.clearDepth()
@@ -415,5 +438,14 @@ export async function createView(canvas,sys,f){
   const m=camera.projectionMatrix.elements,z=Math.max(1e-12,Math.abs(weye.z))
   return {x:weye.x*m[0]/z,y:weye.y*m[5]/z,ahead:weye.z<0}
  }
- return {draw,resize,project,scan:scanner.toggle,get cab(){return cab},cockpit(){cab=!cab;zoom=distance=1;free.identity();resize()},get zoom(){return zoom},zoomBy(n){const scale=zoom*n/distance;zoom=clamp(scale,1,10);distance=cab?1:clamp(1/scale,1,200)},reset(){zoom=distance=1;free.identity()},pan(dx,dy){free.multiply(new T.Quaternion().setFromEuler(new T.Euler(dy,-dx,0,'YXZ')))},low(){renderScale=Math.max(.68,renderScale*.8);resize()},get scale(){return renderScale}}
+ return {draw,resize,project,scan:scanner.toggle,setLens,get lens(){return lens},
+  get cab(){return cab},cockpit(){cab=!cab;setLens(null);resize()},
+  get zoom(){return zoom},zoomBy(n){const scale=zoom*n/distance;zoom=clamp(scale,1,10);distance=cab||lens?1:clamp(1/scale,1,200)},
+  reset,
+  pan(dx,dy){
+   if(lens==='ground'){
+    panYaw-=dx;panPitch=clamp(panPitch+dy,.12-Math.PI/2,.12+Math.PI/2)
+   }else if(!lens)free.multiply(new T.Quaternion().setFromEuler(new T.Euler(dy,-dx,0,'YXZ')))
+  },
+  low(){renderScale=Math.max(.68,renderScale*.8);resize()},get scale(){return renderScale}}
 }

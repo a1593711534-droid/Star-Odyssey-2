@@ -1,5 +1,6 @@
 import {deg,clamp,duration,range} from './system.js'
 import {surveys,surfaceNormal} from './environment.js'
+import {orbitHeight,clearance} from './landing.js'
 import {loadPolar,radarAt} from './polar.js'
 import {underShip,coordinates,mapPoint,geoLabel,relativePoint,localPlan,wrapLon} from './local-route.js'
 
@@ -24,6 +25,12 @@ export function localMap(f,fly,notify){
  let body,current,cursor,selection,image,shade,polar,revision=0,level='keep'
  const drive=()=>$('localDrive').value
  const place=key=>relativePoint(current,key)
+ const siteLevel=site=>level==='surface'||level==='overhead'?level:site.h
+ function setLevel(next){
+  level=next
+  for(const button of root.querySelectorAll('[data-level]'))button.setAttribute('aria-pressed',String(button.dataset.level===level))
+  $('mapHint').textContent=level==='surface'?'點選降落地點 · 水平懸浮':level==='overhead'?'點選地點 · 高空俯視，按 L 原地降落':'點選地點飛往上空'
+ }
  function preview(point,alt=level){
   if(point.lon>180)point={...point,lon:wrapLon(point.lon)}
   cursor=point;selection=alt
@@ -33,6 +40,7 @@ export function localMap(f,fly,notify){
   $('mapCross').style.top=(90-point.lat)/1.8+'%'
   const label=drive()==='timelapse'&&plan?'模擬 '+duration(plan.duration)+' · 等待':plan?.slow?'1 g · 上限 1 km/s':'場推進 · 科幻'
   $('mapEstimate').innerHTML=plan?label+' 約 <b>'+duration(plan.playback)+'</b><br>航程 '+range(plan.distance)+'　'+(plan.adjusted?'安全高度 ':'高度 ')+range(plan.h):'請先駛離星環平面'
+  if(plan?.descend)$('mapEstimate').textContent='上空 '+range(plan.h)+' → 垂直下降至約 '+range(clearance)
   ctx.drawImage(plate,0,0)
   if(!plan)return
   // Trace only the angular portions. Split the path at the map seam.
@@ -126,12 +134,19 @@ export function localMap(f,fly,notify){
   else notify('目前無法繞行，請先在星環外停穩')
  }
  function open(){
-  body=f.localBody
+  body=f.mapBody
   if(!body)return
+  const high=orbitHeight(body)
+  $('siteLevels').hidden=!high
+  setLevel(high?'overhead':'keep')
   $('mapLight').checked=f.nightVision
   const ticket=++revision
   current=coordinates(underShip(body,f.pos))
-  cursor=place(current.lat>80?'south':'north');selection=level
+  const saved=f.mapSite||current
+  $('samePoint').textContent=(f.mapSite?'原選地點 · ':'正下方 · ')+geoLabel(saved)
+  $('samePoint').onpointerenter=()=>preview(saved)
+  $('samePoint').onclick=()=>launch(saved)
+  cursor=saved;selection=level
   $('localTitle').textContent=body.name
   $('underShip').textContent=geoLabel(current)
   $('mapQuality').textContent=body.map?'載入底圖中…':'無表面圖 · 模型經緯網'
@@ -141,9 +156,9 @@ export function localMap(f,fly,notify){
    const btn=document.createElement('button')
    btn.textContent=site.name+(site.focus?' 側觀':'')
    const height=document.createElement('small')
-   height.textContent=range(site.h);btn.append(height)
-   btn.onpointerenter=()=>preview(site,site.h)
-   btn.onclick=()=>launch(site,site.h)
+   height.textContent=high?geoLabel(site):range(site.h);btn.append(height)
+   btn.onpointerenter=()=>preview(site,siteLevel(site))
+   btn.onclick=()=>launch(site,siteLevel(site))
    $('mapSites').append(btn)
   }
   root.hidden=false;image=null;shade=daylight()
@@ -185,18 +200,20 @@ export function localMap(f,fly,notify){
   btn.onclick=()=>launch(place(btn.dataset.place))
  }
  for(const btn of root.querySelectorAll('[data-level]'))btn.onclick=()=>{
-  level=btn.dataset.level
-  for(const b of root.querySelectorAll('[data-level]'))b.setAttribute('aria-pressed',String(b===btn))
+  setLevel(btn.dataset.level)
   preview(cursor)
+  canvas.focus({preventScroll:true})
  }
  $('localDrive').onchange=()=>{preview(cursor,selection);canvas.focus({preventScroll:true})}
  $('mapLight').onchange=()=>{f.nightVision=$('mapLight').checked}
  addEventListener('resize',draw)
  function shortcut(code){
   const key=shortcuts[code]
-  if(!key||!f.localBody||f.free||f.speed||f.command)return false
-  current=coordinates(underShip(f.localBody,f.pos))
-  launch(place(key))
+  const b=f.mapBody
+  if(!key||!b)return false
+  if(root.hidden&&(f.landing||f.free||f.speed||f.command))return false
+  current=coordinates(underShip(b,f.pos))
+  launch(place(key),root.hidden?(orbitHeight(b)?'overhead':'keep'):level)
   return true
  }
  return {open,close,shortcut,get opened(){return !root.hidden}}

@@ -358,7 +358,18 @@ select,#alt,#value{border:1px solid #91b8d745;background:#0d1c2e;color:#eaf4ff;b
  .mapModes,.mapLabel,#mapEstimate{font-size:11px;padding:0}.mapLabel:not(:first-child){margin-top:0}
  #mapEstimate{min-height:38px;line-height:1.5}.plotFoot,.plotHeading{font-size:11px;margin:7px 0}
 }
-#orbit{height:41px;padding:0 14px;gap:9px;margin-top:9px;color:#acf6e0;border-color:#a0edd660;font-size:14px}
+#orbit,#nadir,#ground{height:41px;padding:0 14px;gap:9px;margin-top:9px;color:#acf6e0;border-color:#a0edd660;font-size:14px}
+#nadir{color:#cdf1ff;border-color:#93ccea75}
+#nadir svg,#ground svg{width:18px}
+#groundSight{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;text-shadow:0 1px 5px #000,0 1px 2px #000}
+#groundSight i{display:block;width:34px;height:34px;border:1px solid #ddfffad1;border-radius:50%;box-shadow:0 0 5px #07161b80,inset 0 0 4px #0b131a80}
+#groundSight i:before,#groundSight i:after{content:"";position:absolute;background:#ddfffa;box-shadow:0 1px 2px #0009;inset:calc(50% - .5px) 11px}
+#groundSight i:after{transform:rotate(90deg)}
+#groundSight span{position:absolute;top:46px;left:50%;transform:translateX(-50%);white-space:nowrap;font:13px Mono,"Microsoft JhengHei";letter-spacing:.04em}
+.flightChoices #siteLevels button{height:48px;font-size:16px;color:#bcf5e7;border-color:#91f8d940}
+.flightChoices #siteLevels button[aria-pressed=true]{color:#a6ffe7;background:#246b6047;border-color:#91f8d993}
+.flightChoices #samePoint{color:#a5eaff;min-height:38px}
+#siteLevels[hidden]{display:none!important}
 #orbit svg{width:19px}
 #reentry{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,transparent 45%,#fa712828 71%,#ff6426 103%);opacity:0;mix-blend-mode:screen}
 #route.flight{width:max-content;letter-spacing:.07em;pointer-events:none}
@@ -371,7 +382,9 @@ select,#alt,#value{border:1px solid #91b8d745;background:#0d1c2e;color:#eaf4ff;b
 #thrustPad button.engaged small{color:inherit}
 #exitFlight{font-size:14px}
 @media(max-width:900px),(max-height:570px){
- #orbit{height:36px;font-size:13px;padding:0 9px;gap:6px;margin-top:7px}
+ #orbit,#nadir,#ground{height:36px;font-size:13px;padding:0 9px;gap:6px;margin-top:7px}
+ .flightChoices #siteLevels button{height:38px;font-size:14px}
+ .flightChoices #samePoint{min-height:32px}
  #actions #exitFlight{font-size:12px;padding:0 7px}
  #route.flight{font-size:12px;max-width:54vw}
  #route.flight strong{font-size:15px}
